@@ -9,6 +9,7 @@ import { calculatePayrollLeaveDays } from "../utils/payrollLeaveRules.js";
 import { evaluateAttendanceRecord, isWorkDay, officialTimePayload, requiredMinutesPerDay } from "../utils/officialTime.js";
 import { getOfficialTimeConfig, resolveUserOfficialTime } from "../utils/officialTimeService.js";
 import { lookupMonthlySalary } from "../utils/salarySchedule.js";
+import { computeGovernmentDeductions, normalizeDeductionOptions, payPeriodMonthFraction } from "../utils/governmentDeductions.js";
 import {
   applyAssignedSalary,
   describeAssignedSalary,
@@ -73,54 +74,6 @@ const normalizeSalaryGradeLabel = (value) => {
 };
 
 const roundMoney = (value) => Number((Number(value || 0)).toFixed(2));
-
-const computeSssEmployeeShare = (grossSalary) => {
-  const gross = Math.max(0, Number(grossSalary || 0));
-  const employeeShare = gross * 0.045;
-  return roundMoney(Math.min(1350, Math.max(180, employeeShare)));
-};
-
-const computeGsisEmployeeShare = (grossSalary) => {
-  const gross = Math.max(0, Number(grossSalary || 0));
-  return roundMoney(gross * 0.09);
-};
-
-const computePhilhealthEmployeeShare = (grossSalary) => {
-  const gross = Math.max(0, Number(grossSalary || 0));
-  const contributionBase = Math.min(100000, Math.max(10000, gross));
-  return roundMoney(contributionBase * 0.025);
-};
-
-const computePagibigEmployeeShare = (grossSalary) => {
-  const gross = Math.max(0, Number(grossSalary || 0));
-  return roundMoney(Math.min(200, gross * 0.02));
-};
-
-const computeMonthlyWithholdingTax = (taxableIncome) => {
-  const taxable = Math.max(0, Number(taxableIncome || 0));
-
-  if (taxable <= 20833) {
-    return 0;
-  }
-
-  if (taxable <= 33333) {
-    return roundMoney((taxable - 20833) * 0.15);
-  }
-
-  if (taxable <= 66667) {
-    return roundMoney(1875 + (taxable - 33333) * 0.2);
-  }
-
-  if (taxable <= 166667) {
-    return roundMoney(8541.8 + (taxable - 66667) * 0.25);
-  }
-
-  if (taxable <= 666667) {
-    return roundMoney(33541.8 + (taxable - 166667) * 0.3);
-  }
-
-  return roundMoney(183541.8 + (taxable - 666667) * 0.35);
-};
 
 const buildMonthRange = (monthRaw, yearRaw) => {
   const month = Number(monthRaw);
@@ -445,19 +398,36 @@ const computeSalaryBreakdown = (payload, fallback = {}) => {
   const overtimePay = Number((overtimeHours * overtimeRate).toFixed(2));
   const grossSalary = Number((basicSalary + allowance).toFixed(2));
 
+  const deductionOptions = normalizeDeductionOptions(
+    payload?.deductionOptions ?? fallback.deductionOptions,
+    employeeCategory
+  );
+  let deductionBreakdown = null;
+  let employerContribution = 0;
+
   if (autoGovernmentDeductions) {
-    const monthlyBasicSalary = salaryGradeAmount || (dailyRate > 0 ? dailyRate * 22 : grossSalary);
-    if (employeeCategory === "regular") {
-      gsisDeduction = computeGsisEmployeeShare(monthlyBasicSalary);
-      sssDeduction = 0;
-    } else {
-      sssDeduction = computeSssEmployeeShare(monthlyBasicSalary);
-      gsisDeduction = 0;
-    }
-    philhealthDeduction = computePhilhealthEmployeeShare(monthlyBasicSalary);
-    pagibigDeduction = computePagibigEmployeeShare(monthlyBasicSalary);
-    const taxableIncome = Math.max(0, grossSalary - sssDeduction - gsisDeduction - philhealthDeduction - pagibigDeduction);
-    taxDeduction = computeMonthlyWithholdingTax(taxableIncome);
+    const monthlyRate = employeeCategory === "job_order" ? dailyRate * 22 : salaryGradeAmount;
+    deductionBreakdown = computeGovernmentDeductions({
+      employeeCategory,
+      monthlyRate,
+      basicEarned: basicSalary,
+      allowance,
+      options: deductionOptions,
+      // Regular and COS pay is a monthly amount; JO pay covers only the
+      // days in the pay period, so monthly contributions are prorated.
+      periodFraction: employeeCategory === "job_order"
+        ? payPeriodMonthFraction(
+          payload?.payPeriodStart ?? fallback.payPeriodStart,
+          payload?.payPeriodEnd ?? fallback.payPeriodEnd
+        )
+        : 1
+    });
+    gsisDeduction = deductionBreakdown.gsis.employee;
+    sssDeduction = deductionBreakdown.sss.employee;
+    philhealthDeduction = deductionBreakdown.philhealth.employee;
+    pagibigDeduction = deductionBreakdown.pagibig.employee;
+    taxDeduction = deductionBreakdown.tax.total;
+    employerContribution = deductionBreakdown.employerTotal;
   }
 
   const totalDeduction = Number((taxDeduction + sssDeduction + gsisDeduction + philhealthDeduction + pagibigDeduction + otherDeduction).toFixed(2));
@@ -492,6 +462,9 @@ const computeSalaryBreakdown = (payload, fallback = {}) => {
     philhealthDeduction: Number(philhealthDeduction.toFixed(2)),
     pagibigDeduction: Number(pagibigDeduction.toFixed(2)),
     otherDeduction: Number(otherDeduction.toFixed(2)),
+    deductionOptions,
+    deductionBreakdown,
+    employerContribution: Number(employerContribution.toFixed(2)),
     grossSalary,
     totalDeduction,
     netSalary
@@ -940,6 +913,7 @@ export const createSalaryProfile = async (req, res) => {
       defaultPagibigDeduction,
       defaultOtherDeduction,
       autoGovernmentDeductions,
+      deductionOptions: normalizeDeductionOptions(req.body?.deductionOptions, employeeCategory),
       campus,
       createdBy: req.user.id
     });
@@ -1021,6 +995,7 @@ export const updateSalaryProfile = async (req, res) => {
     profile.defaultPagibigDeduction = defaultPagibigDeduction;
     profile.defaultOtherDeduction = defaultOtherDeduction;
     profile.autoGovernmentDeductions = autoGovernmentDeductions;
+    profile.deductionOptions = normalizeDeductionOptions(req.body?.deductionOptions ?? profile.deductionOptions, employeeCategory);
     profile.campus = campus;
     await profile.save();
 
@@ -1099,6 +1074,7 @@ export const autofillSalaryFromAttendance = async (req, res) => {
       pagibigDeduction: Number(profile.defaultPagibigDeduction || 0),
       otherDeduction: Number(profile.defaultOtherDeduction || 0),
       autoGovernmentDeductions: Boolean(profile.autoGovernmentDeductions),
+      deductionOptions: normalizeDeductionOptions(profile.deductionOptions, profile.employeeCategory),
       campus: profile.campus,
       payPeriodStart,
       payPeriodEnd,
@@ -1347,6 +1323,9 @@ export const updateSalaryRecord = async (req, res) => {
       holidayDays: record.holidayDays,
       dailyRate: record.dailyRate,
       autoGovernmentDeductions: record.autoGovernmentDeductions,
+      deductionOptions: record.deductionOptions,
+      payPeriodStart,
+      payPeriodEnd,
       allowance: record.allowance,
       overtimeHours: record.overtimeHours,
       overtimeRate: record.overtimeRate,
@@ -1383,6 +1362,9 @@ export const updateSalaryRecord = async (req, res) => {
     record.pagibigDeduction = computation.pagibigDeduction;
     record.otherDeduction = computation.otherDeduction;
     record.autoGovernmentDeductions = computation.autoGovernmentDeductions;
+    record.deductionOptions = computation.deductionOptions;
+    record.deductionBreakdown = computation.deductionBreakdown;
+    record.employerContribution = computation.employerContribution;
     record.grossSalary = computation.grossSalary;
     record.totalDeduction = computation.totalDeduction;
     record.netSalary = computation.netSalary;

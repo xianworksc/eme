@@ -209,6 +209,12 @@ const ensureSalaryRecordColumns = async () => {
         allowNull: false,
         defaultValue: true
       }
+    },
+    { name: "deductionOptions", definition: { type: DataTypes.TEXT, allowNull: true } },
+    { name: "deductionBreakdown", definition: { type: DataTypes.TEXT, allowNull: true } },
+    {
+      name: "employerContribution",
+      definition: { type: DataTypes.DECIMAL(12, 2), allowNull: false, defaultValue: 0 }
     }
   ];
 
@@ -255,7 +261,8 @@ const ensureSalaryProfileColumns = async () => {
         allowNull: false,
         defaultValue: true
       }
-    }
+    },
+    { name: "deductionOptions", definition: { type: DataTypes.TEXT, allowNull: true } }
   ];
 
   for (const column of missingColumns) {

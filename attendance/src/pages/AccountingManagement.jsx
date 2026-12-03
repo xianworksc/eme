@@ -21,6 +21,7 @@ import SidebarBranding from "../components/SidebarBranding";
 import { getSidebarNavigation } from "../components/sidebarNavigation";
 import { clearAuthSession, getAuthToken, getAuthUserFromToken } from "../utils/authSession";
 import { getNetworkBasedSkeletonDelay } from "../utils/networkSkeleton";
+import { GovernmentDeductionBreakdown, GovernmentDeductionSettings } from "../components/GovernmentDeductions";
 
 const OFFICE_OPTIONS = [
   { value: "tourism", label: "Tourism" },
@@ -131,6 +132,7 @@ export default function AccountingManagement() {
   const [salaryPagibig, setSalaryPagibig] = useState("");
   const [salaryOtherDeduction, setSalaryOtherDeduction] = useState("");
   const [salaryAutoGovernmentDeductions, setSalaryAutoGovernmentDeductions] = useState(true);
+  const [salaryDeductionOptions, setSalaryDeductionOptions] = useState({});
   const [salaryStatus, setSalaryStatus] = useState("pending");
   const [salaryOffice, setSalaryOffice] = useState(DEFAULT_OFFICE);
 
@@ -149,6 +151,7 @@ export default function AccountingManagement() {
   const [profilePagibig, setProfilePagibig] = useState("");
   const [profileOtherDeduction, setProfileOtherDeduction] = useState("");
   const [profileAutoGovernmentDeductions, setProfileAutoGovernmentDeductions] = useState(true);
+  const [profileDeductionOptions, setProfileDeductionOptions] = useState({});
   const [profileOffice, setProfileOffice] = useState(DEFAULT_OFFICE);
 
   const profileEmployeeOptions = employeeOptions.filter((employee) => (
@@ -189,6 +192,7 @@ export default function AccountingManagement() {
     setProfilePagibig("");
     setProfileOtherDeduction("");
     setProfileAutoGovernmentDeductions(true);
+    setProfileDeductionOptions({});
     setProfileOffice(DEFAULT_OFFICE);
   };
 
@@ -208,6 +212,7 @@ export default function AccountingManagement() {
     setProfilePagibig(String(profile.defaultPagibigDeduction || "0"));
     setProfileOtherDeduction(String(profile.defaultOtherDeduction || "0"));
     setProfileAutoGovernmentDeductions(profile.autoGovernmentDeductions !== false);
+    setProfileDeductionOptions(profile.deductionOptions || {});
     setProfileOffice(profile.campus || DEFAULT_OFFICE);
   };
 
@@ -251,6 +256,7 @@ export default function AccountingManagement() {
     setSalaryPagibig("");
     setSalaryOtherDeduction("");
     setSalaryAutoGovernmentDeductions(true);
+    setSalaryDeductionOptions({});
     setSalaryStatus("pending");
     setSalaryOffice(DEFAULT_OFFICE);
     setSalaryPreview(null);
@@ -280,6 +286,7 @@ export default function AccountingManagement() {
     setSalaryPagibig(String(record.pagibigDeduction || "0"));
     setSalaryOtherDeduction(String(record.otherDeduction || "0"));
     setSalaryAutoGovernmentDeductions(record.autoGovernmentDeductions !== false);
+    setSalaryDeductionOptions(record.deductionOptions || {});
     setSalaryStatus(String(record.status || "pending"));
     setSalaryOffice(String(record.campus || DEFAULT_OFFICE).toLowerCase());
     setSalaryPreview({
@@ -295,6 +302,8 @@ export default function AccountingManagement() {
       pagibigDeduction: Number(record.pagibigDeduction || 0),
       otherDeduction: Number(record.otherDeduction || 0),
       autoGovernmentDeductions: record.autoGovernmentDeductions !== false,
+      deductionBreakdown: record.deductionBreakdown || null,
+      employerContribution: Number(record.employerContribution || 0),
       grossSalary: Number(record.grossSalary || 0),
       totalDeduction: Number(record.totalDeduction || 0),
       netSalary: Number(record.netSalary || 0)
@@ -403,7 +412,7 @@ export default function AccountingManagement() {
   }, [API, token, Boolean(salaryPreview), salaryEmployeeBiometricId, salaryPayPeriodStart, salaryPayPeriodEnd,
     salaryCategory, salaryGradeAmount, salaryDailyRate, salaryWorkingDays, salaryPresentDays, salaryAbsentDays,
     salaryHolidayDays, salaryAllowance, salaryOvertimeHours, salaryOvertimeRate, salaryTax, salarySss, salaryGsis,
-    salaryPhilhealth, salaryPagibig, salaryOtherDeduction, salaryAutoGovernmentDeductions]);
+    salaryPhilhealth, salaryPagibig, salaryOtherDeduction, salaryAutoGovernmentDeductions, salaryDeductionOptions]);
 
   const handleLogout = () => {
     clearAuthSession();
@@ -466,6 +475,7 @@ export default function AccountingManagement() {
       setSalaryPagibig(String(suggested.pagibigDeduction || "0"));
       setSalaryOtherDeduction(String(suggested.otherDeduction || "0"));
       setSalaryAutoGovernmentDeductions(suggested.autoGovernmentDeductions !== false);
+      setSalaryDeductionOptions(suggested.deductionOptions || {});
       setSalaryOffice(String(suggested.campus || salaryOffice));
       setSalaryPreview(data.computation ? { ...data.computation, ...(data.leavePayroll || {}) } : null);
       setSuccess("Salary fields auto-filled from profile and attendance records.");
@@ -509,6 +519,7 @@ export default function AccountingManagement() {
         defaultPagibigDeduction: Number(profilePagibig || 0),
         defaultOtherDeduction: Number(profileOtherDeduction || 0),
         autoGovernmentDeductions: profileAutoGovernmentDeductions,
+        deductionOptions: profileDeductionOptions,
         campus: profileOffice
       };
 
@@ -608,6 +619,7 @@ export default function AccountingManagement() {
       pagibigDeduction: Number(salaryPagibig || 0),
       otherDeduction: Number(salaryOtherDeduction || 0),
       autoGovernmentDeductions: salaryAutoGovernmentDeductions,
+      deductionOptions: salaryDeductionOptions,
       status: salaryStatus,
       campus: campusValue
     };
@@ -1036,6 +1048,7 @@ export default function AccountingManagement() {
                             setSalaryPagibig(String(profile.defaultPagibigDeduction || "0"));
                             setSalaryOtherDeduction(String(profile.defaultOtherDeduction || "0"));
                             setSalaryAutoGovernmentDeductions(profile.autoGovernmentDeductions !== false);
+                            setSalaryDeductionOptions(profile.deductionOptions || {});
                             setSalaryOffice(profile.campus || salaryOffice);
                           }
                         }}
@@ -1228,8 +1241,15 @@ export default function AccountingManagement() {
                         checked={salaryAutoGovernmentDeductions}
                         onChange={(event) => setSalaryAutoGovernmentDeductions(event.target.checked)}
                       />
-                      Auto-calculate government deductions (SSS, PhilHealth, Pag-IBIG, withholding tax)
+                      Auto-calculate government deductions (GSIS, PhilHealth, Pag-IBIG, SSS, BIR tax)
                     </label>
+                    <GovernmentDeductionSettings
+                      category={salaryCategory}
+                      value={salaryDeductionOptions}
+                      onChange={setSalaryDeductionOptions}
+                      isDarkMode={isDarkMode}
+                      disabled={!salaryAutoGovernmentDeductions}
+                    />
                     <input type="number" min="0" step="0.01" value={salaryAllowance} onChange={(event) => setSalaryAllowance(event.target.value)} aria-label="Allowance" placeholder="Allowance" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
                     <input type="number" min="0" step="0.01" value={salaryOvertimeHours} onChange={(event) => setSalaryOvertimeHours(event.target.value)} aria-label="Overtime hours" placeholder="Overtime hours" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
                     <input type="number" min="0" step="0.01" value={salaryOvertimeRate} onChange={(event) => setSalaryOvertimeRate(event.target.value)} aria-label="Overtime rate" placeholder="Overtime rate" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
@@ -1309,13 +1329,14 @@ export default function AccountingManagement() {
                         <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Computed Basic Pay: <strong>{formatMoney(salaryPreview.basicSalary)}</strong></p>
                         <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Gross Salary: <strong>{formatMoney(salaryPreview.grossSalary)}</strong></p>
                         <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Overtime Pay: <strong>{formatMoney(salaryPreview.overtimePay)}</strong></p>
-                        <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Withholding Tax: <strong>{formatMoney(salaryPreview.taxDeduction)}</strong></p>
+                        <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>{salaryPreview.employeeCategory && salaryPreview.employeeCategory !== "regular" && salaryPreview.autoGovernmentDeductions ? "Tax (EWT + percentage tax)" : "Withholding Tax"}: <strong>{formatMoney(salaryPreview.taxDeduction)}</strong></p>
                         <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>SSS: <strong>{formatMoney(salaryPreview.sssDeduction)}</strong></p>
                         <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>GSIS: <strong>{formatMoney(salaryPreview.gsisDeduction)}</strong></p>
                         <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>PhilHealth: <strong>{formatMoney(salaryPreview.philhealthDeduction)}</strong></p>
                         <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Pag-IBIG: <strong>{formatMoney(salaryPreview.pagibigDeduction)}</strong></p>
                         <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Total Deduction: <strong>{formatMoney(salaryPreview.totalDeduction)}</strong></p>
                         <p className={`${isDarkMode ? "text-emerald-300" : "text-emerald-700"}`}>Net Salary: <strong>{formatMoney(salaryPreview.netSalary)}</strong></p>
+                        <GovernmentDeductionBreakdown breakdown={salaryPreview.deductionBreakdown} isDarkMode={isDarkMode} />
                       </>
                     )}
                   </div>
@@ -1418,6 +1439,13 @@ export default function AccountingManagement() {
                       />
                       Auto-calculate government deductions by default
                     </label>
+                    <GovernmentDeductionSettings
+                      category={profileCategory}
+                      value={profileDeductionOptions}
+                      onChange={setProfileDeductionOptions}
+                      isDarkMode={isDarkMode}
+                      disabled={!profileAutoGovernmentDeductions}
+                    />
                     {profileCategory === "job_order" ? (
                       <input type="number" min="0" step="0.01" value={profileDailyRate} onChange={(event) => setProfileDailyRate(event.target.value)} aria-label="Profile daily rate" placeholder="Daily rate" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
                     ) : (

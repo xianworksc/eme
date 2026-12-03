@@ -1,5 +1,6 @@
 import { DataTypes } from "sequelize";
 import sequelize from "../config/database.js";
+import { jsonTextColumn } from "../utils/jsonColumn.js";
 
 const SalaryRecord = sequelize.define(
   "SalaryRecord",
@@ -121,6 +122,17 @@ const SalaryRecord = sequelize.define(
       type: DataTypes.BOOLEAN,
       allowNull: false,
       defaultValue: true
+    },
+    // Per-employee choices (contribution mode, tax mode, EWT rate, PERA).
+    deductionOptions: jsonTextColumn("deductionOptions"),
+    // Bases, employee/employer shares and tax detail used for this payslip.
+    deductionBreakdown: jsonTextColumn("deductionBreakdown"),
+    // Government (employer) share of GSIS/PhilHealth/Pag-IBIG/SSS+EC.
+    // Not deducted from the employee; kept for remittance reports.
+    employerContribution: {
+      type: DataTypes.DECIMAL(12, 2),
+      allowNull: false,
+      defaultValue: 0
     },
     grossSalary: {
       type: DataTypes.DECIMAL(12, 2),

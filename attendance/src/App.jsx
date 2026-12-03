@@ -9,7 +9,6 @@ import StaffDashboard from "./pages/StaffDashboard";
 import Settings from "./pages/Settings";
 import AttendanceRecords from "./pages/AttendanceRecords";
 import AdminForecasting from "./pages/AdminForecasting";
-import AccountingManagement from "./pages/AccountingManagement";
 import LeaveManagement from "./pages/LeaveManagement";
 import ProtectedRoute from "./components/ProtectedRoute";
 import PageSkeleton from "./components/PageSkeleton";
@@ -18,6 +17,7 @@ import PageSkeleton from "./components/PageSkeleton";
 const EmployeeDirectory = lazy(() => import("./pages/EmployeeDirectory"));
 const SalarySchedule = lazy(() => import("./pages/SalarySchedule"));
 const OfficialTime = lazy(() => import("./pages/OfficialTime"));
+const AccountingManagement = lazy(() => import("./pages/AccountingManagement"));
 const prefersDark = () => (localStorage.getItem("theme") || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
 
 export default function App() {
@@ -121,7 +121,9 @@ export default function App() {
           path="/accounting"
           element={(
             <ProtectedRoute allowedRoles={["admin", "accounting"]}>
-              <AccountingManagement />
+              <Suspense fallback={<PageSkeleton dark={prefersDark()} type="dashboard" />}>
+                <AccountingManagement />
+              </Suspense>
             </ProtectedRoute>
           )}
         />

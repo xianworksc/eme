@@ -16,7 +16,8 @@ import {
   createSalaryProfile,
   updateSalaryProfile,
   deleteSalaryProfile,
-  autofillSalaryFromAttendance
+  autofillSalaryFromAttendance,
+  getSalaryBasis
 } from "../controllers/accountingController.js";
 
 const router = express.Router();
@@ -34,6 +35,7 @@ router.get("/salaries", getSalaryRecords);
 router.post("/salaries", createSalaryRecord);
 router.put("/salaries/:id", updateSalaryRecord);
 router.delete("/salaries/:id", deleteSalaryRecord);
+router.get("/salary-basis", getSalaryBasis);
 router.get("/salary-profiles", getSalaryProfiles);
 router.post("/salary-profiles", createSalaryProfile);
 router.put("/salary-profiles/:id", updateSalaryProfile);

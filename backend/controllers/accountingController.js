@@ -12,9 +12,12 @@ import { lookupMonthlySalary } from "../utils/salarySchedule.js";
 import { computeGovernmentDeductions, normalizeDeductionOptions, payPeriodMonthFraction } from "../utils/governmentDeductions.js";
 import { getDeductionSettings } from "../utils/deductionSettingsService.js";
 import {
+  SALARY_GRADE_CATEGORIES,
   applyAssignedSalary,
+  buildSalaryBasis,
   describeAssignedSalary,
   getSalaryScheduleSettings,
+  missingSalaryGradeMessage,
   resolveAssignedSalary
 } from "../utils/salaryGradeService.js";
 
@@ -317,6 +320,20 @@ const withAssignedSalary = async (payload, date) => {
   });
   const { payload: nextPayload, applied } = applyAssignedSalary(payload, assigned);
   return { payload: nextPayload, salaryGradeInfo: describeAssignedSalary(assigned, applied) };
+};
+
+/**
+ * Regular/COS pay is priced from the employee's Salary Grade. When the grade
+ * is missing and no manual amount was given, say so instead of the generic
+ * "salary grade amount greater than 0" validation message.
+ */
+const explainSalaryError = (error, payload, salaryGradeInfo) => {
+  const category = String(payload?.employeeCategory || "regular").trim().toLowerCase();
+  const amount = Number(payload?.salaryGradeAmount || 0);
+  if (SALARY_GRADE_CATEGORIES.includes(category) && !salaryGradeInfo && !(amount > 0)) {
+    return missingSalaryGradeMessage(payload?.employeeName, category);
+  }
+  return error;
 };
 
 const computeSalaryBreakdown = (payload, fallback = {}, deductionSettings = null) => {
@@ -767,7 +784,7 @@ export const previewSalaryComputation = async (req, res) => {
     const result = computeSalaryBreakdown(pricedPayload, {}, (await getDeductionSettings()).settings);
 
     if (result.error) {
-      return res.status(400).json({ message: result.error, salaryGradeInfo });
+      return res.status(400).json({ message: explainSalaryError(result.error, pricedPayload, salaryGradeInfo), salaryGradeInfo });
     }
 
     const computation = result.computation;
@@ -777,6 +794,49 @@ export const previewSalaryComputation = async (req, res) => {
       salaryGradeInfo,
       attendance: payrollResolution?.attendance || null,
       leavePayroll: payrollResolution?.leavePayroll || null
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+};
+
+/**
+ * GET /api/accounting/salary-basis?employeeBiometricId=…&date=YYYY-MM-DD
+ * The employee's pay basis from their assigned Salary Grade + Step, priced
+ * from the salary schedule in effect on `date` (the pay period start).
+ */
+export const getSalaryBasis = async (req, res) => {
+  try {
+    const scope = await getRequesterScope(req.user.id);
+
+    if (!scope.requester) {
+      return res.status(401).json({ message: "Unauthorized request." });
+    }
+
+    const employeeBiometricId = String(req.query.employeeBiometricId || "").trim();
+    if (!employeeBiometricId) {
+      return res.status(400).json({ message: "Employee biometric ID is required." });
+    }
+
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || "")) ? req.query.date : undefined;
+    const category = VALID_EMPLOYEE_CATEGORIES.includes(String(req.query.category || "").toLowerCase())
+      ? String(req.query.category).toLowerCase()
+      : undefined;
+
+    const employee = await User.findOne({
+      where: { employeeBiometricId },
+      attributes: ["id", "CompleteName", "employeeBiometricId", "campus", "position", "employeeCategory", "salaryGrade", "salaryStep"]
+    });
+    const settings = await getSalaryScheduleSettings();
+    const assigned = employee?.salaryGrade && employee?.salaryStep
+      ? lookupMonthlySalary({ grade: employee.salaryGrade, step: employee.salaryStep, date, settings })
+      : null;
+    const hasProfile = Boolean(await SalaryProfile.count({ where: { employeeBiometricId } }));
+
+    res.json({
+      ...buildSalaryBasis({ employee, assigned, category }),
+      date: date || null,
+      hasProfile
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1049,10 +1109,16 @@ export const autofillSalaryFromAttendance = async (req, res) => {
       return res.status(400).json({ message: "Pay period dates must be YYYY-MM-DD." });
     }
 
-    const profile = await SalaryProfile.findOne({ where: { employeeBiometricId } });
+    const [profile, employee] = await Promise.all([
+      SalaryProfile.findOne({ where: { employeeBiometricId } }),
+      User.findOne({
+        where: { employeeBiometricId },
+        attributes: ["id", "CompleteName", "employeeBiometricId", "campus", "employeeCategory", "salaryGrade", "salaryStep"]
+      })
+    ]);
 
-    if (!profile) {
-      return res.status(404).json({ message: "Salary profile not found for this employee." });
+    if (!profile && !employee) {
+      return res.status(404).json({ message: "No employee account or salary profile uses this biometric ID." });
     }
 
     const payrollResolution = await resolvePayrollAttendance({
@@ -1063,23 +1129,27 @@ export const autofillSalaryFromAttendance = async (req, res) => {
     const attendanceCounts = payrollResolution.attendance;
     const { settings: deductionSettings } = await getDeductionSettings();
 
+    // A salary profile carries allowance/deduction defaults; without one the
+    // employee account (category, office, Salary Grade + Step) is enough —
+    // regular/COS pay is priced from the assigned SG below.
+    const employeeCategory = String(profile?.employeeCategory || employee?.employeeCategory || "regular").trim().toLowerCase();
     const baseSuggestion = {
-      employeeName: profile.employeeName,
-      employeeBiometricId: profile.employeeBiometricId,
-      employeeCategory: profile.employeeCategory,
-      salaryGrade: profile.salaryGrade,
-      salaryGradeAmount: Number(profile.salaryGradeAmount || 0),
-      dailyRate: Number(profile.dailyRate || 0),
-      allowance: Number(profile.defaultAllowance || 0),
-      taxDeduction: Number(profile.defaultTaxDeduction || 0),
-      sssDeduction: Number(profile.defaultSssDeduction || 0),
-      gsisDeduction: Number(profile.defaultGsisDeduction || 0),
-      philhealthDeduction: Number(profile.defaultPhilhealthDeduction || 0),
-      pagibigDeduction: Number(profile.defaultPagibigDeduction || 0),
-      otherDeduction: Number(profile.defaultOtherDeduction || 0),
-      autoGovernmentDeductions: Boolean(profile.autoGovernmentDeductions),
-      deductionOptions: normalizeDeductionOptions(profile.deductionOptions, profile.employeeCategory, deductionSettings),
-      campus: profile.campus,
+      employeeName: profile?.employeeName || employee?.CompleteName || "",
+      employeeBiometricId,
+      employeeCategory: VALID_EMPLOYEE_CATEGORIES.includes(employeeCategory) ? employeeCategory : "regular",
+      salaryGrade: profile?.salaryGrade || null,
+      salaryGradeAmount: Number(profile?.salaryGradeAmount || 0),
+      dailyRate: Number(profile?.dailyRate || 0),
+      allowance: Number(profile?.defaultAllowance || 0),
+      taxDeduction: Number(profile?.defaultTaxDeduction || 0),
+      sssDeduction: Number(profile?.defaultSssDeduction || 0),
+      gsisDeduction: Number(profile?.defaultGsisDeduction || 0),
+      philhealthDeduction: Number(profile?.defaultPhilhealthDeduction || 0),
+      pagibigDeduction: Number(profile?.defaultPagibigDeduction || 0),
+      otherDeduction: Number(profile?.defaultOtherDeduction || 0),
+      autoGovernmentDeductions: profile ? Boolean(profile.autoGovernmentDeductions) : true,
+      deductionOptions: normalizeDeductionOptions(profile?.deductionOptions, employeeCategory, deductionSettings),
+      campus: profile?.campus || normalizeCampusValue(employee?.campus) || null,
       payPeriodStart,
       payPeriodEnd,
       ...payrollResolution.payrollData
@@ -1089,11 +1159,14 @@ export const autofillSalaryFromAttendance = async (req, res) => {
     const result = computeSalaryBreakdown(suggested, {}, deductionSettings);
 
     if (result.error) {
-      return res.status(400).json({ message: result.error, salaryGradeInfo });
+      // Still return the suggestion so the form can show the employee and
+      // the attendance counts next to the explanation.
+      return res.status(400).json({ message: explainSalaryError(result.error, suggested, salaryGradeInfo), salaryGradeInfo, suggested, attendance: attendanceCounts });
     }
 
     res.json({
       profile,
+      profileSource: profile ? "salary_profile" : "employee_record",
       salaryGradeInfo,
       attendance: attendanceCounts,
       leavePayroll: payrollResolution.leavePayroll,
@@ -1234,7 +1307,7 @@ export const createSalaryRecord = async (req, res) => {
     const result = computeSalaryBreakdown(pricedPayload, {}, (await getDeductionSettings()).settings);
 
     if (result.error) {
-      return res.status(400).json({ message: result.error, salaryGradeInfo });
+      return res.status(400).json({ message: explainSalaryError(result.error, pricedPayload, salaryGradeInfo), salaryGradeInfo });
     }
 
     const computation = result.computation;

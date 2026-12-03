@@ -92,3 +92,69 @@ export const describeAssignedSalary = (assigned, applied) =>
   assigned
     ? { ...assigned, appliedToComputation: Boolean(applied), source: "assigned" }
     : null;
+
+/** Government overtime premiums (CSC-DBM JC No. 2, s. 2015). */
+export const OVERTIME_PREMIUMS = Object.freeze({ ordinary: 1.25, restDay: 1.5 });
+
+const money = (value) => Math.round(Number(value || 0) * 100) / 100;
+
+/**
+ * The pay basis for an employee, derived from the Salary Grade + Step HR
+ * assigned: monthly rate, daily rate (monthly ÷ 22 working days) and hourly
+ * rate (daily ÷ 8 hours). `status` tells the payroll form what to show:
+ *  - "assigned"      regular/COS with a grade and step: pay comes from the SG
+ *  - "missing_grade" regular/COS without a grade: HR must assign one (or the
+ *                    payroll officer enters the monthly rate manually)
+ *  - "daily_rate"    job order: paid on a daily rate, SG does not apply
+ *  - "not_found"     no employee account has this biometric ID
+ */
+export const buildSalaryBasis = ({ employee, assigned, category } = {}) => {
+  const employeeCategory = String(category || employee?.employeeCategory || "regular").trim().toLowerCase();
+  const usesSalaryGrade = SALARY_GRADE_CATEGORIES.includes(employeeCategory);
+
+  let status = "assigned";
+  if (!employee) status = "not_found";
+  else if (!usesSalaryGrade) status = "daily_rate";
+  else if (!assigned) status = "missing_grade";
+
+  const monthlySalary = usesSalaryGrade && assigned ? Number(assigned.monthlySalary) || 0 : 0;
+  const dailyRate = money(monthlySalary / 22);
+  const hourlyRate = money(dailyRate / 8);
+
+  return {
+    status,
+    employeeCategory,
+    usesSalaryGrade,
+    employee: employee
+      ? {
+        id: employee.id,
+        employeeName: employee.CompleteName ?? employee.employeeName ?? "",
+        employeeBiometricId: String(employee.employeeBiometricId || "").trim(),
+        employeeCategory: employee.employeeCategory || null,
+        campus: employee.campus || null,
+        position: employee.position || null,
+        salaryGrade: employee.salaryGrade || null,
+        salaryStep: employee.salaryStep || null
+      }
+      : null,
+    assignedSalary: assigned || null,
+    rates: monthlySalary > 0
+      ? {
+        monthly: monthlySalary,
+        daily: dailyRate,
+        hourly: hourlyRate,
+        overtime: {
+          ordinary: money(hourlyRate * OVERTIME_PREMIUMS.ordinary),
+          restDay: money(hourlyRate * OVERTIME_PREMIUMS.restDay)
+        }
+      }
+      : null
+  };
+};
+
+/** Error text for regular/COS payroll when no SG and no manual amount exist. */
+export const missingSalaryGradeMessage = (employeeName, category) => {
+  const who = String(employeeName || "").trim() || "This employee";
+  const kind = String(category || "").toLowerCase() === "cos" ? "COS" : "Regular";
+  return `${who} has no Salary Grade/Step assigned. ${kind} pay is based on the employee's SG — ask HR/Admin to assign it on the Employees page, or enter the monthly rate manually.`;
+};

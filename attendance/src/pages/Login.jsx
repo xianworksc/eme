@@ -119,7 +119,7 @@ export default function Login() {
 
   return (
     <div
-      className={`min-h-screen flex items-center justify-center p-4 relative overflow-hidden transition-colors duration-300 ${
+      className={`ui-auth ${isDarkMode ? "ui-dark" : ""} min-h-screen flex items-center justify-center p-4 relative overflow-hidden transition-colors duration-300 ${
         isDarkMode
           ? "bg-gradient-to-br from-slate-950 via-emerald-950 to-slate-900"
           : "bg-gradient-to-br from-slate-50 via-emerald-50 to-white"
@@ -154,7 +154,7 @@ export default function Login() {
 
       {/* Main container with split layout */}
       <div className="relative w-full max-w-6xl">
-        <div className={`rounded-2xl shadow-2xl overflow-hidden border transition-colors duration-300 ${
+        <div className={`ui-auth-card rounded-2xl shadow-2xl overflow-hidden border transition-colors duration-300 ${
           isDarkMode ? "border-slate-700" : "border-slate-200"
         }`}>
           <div className="grid grid-cols-1 lg:grid-cols-2 h-full">

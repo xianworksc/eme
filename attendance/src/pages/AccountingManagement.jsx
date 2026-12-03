@@ -768,12 +768,12 @@ export default function AccountingManagement() {
   }
 
   return (
-    <div className={`min-h-screen p-3 md:p-4 ${isDarkMode ? "bg-slate-950" : "bg-slate-100"}`}>
+    <div className={`ui-shell ${isDarkMode ? "ui-dark" : ""} min-h-screen p-3 md:p-4 ${isDarkMode ? "bg-slate-950" : "bg-slate-100"}`}>
       {isSidebarOpen && (
         <div className="fixed inset-0 z-40 md:hidden">
           <div className="absolute inset-0 bg-black/50" onClick={() => setIsSidebarOpen(false)}></div>
 
-          <aside className={`absolute left-0 top-0 h-full w-80 overflow-y-auto border-r shadow-2xl ${
+          <aside className={`ui-sidebar absolute left-0 top-0 h-full w-80 overflow-y-auto border-r shadow-2xl ${
             isDarkMode ? "bg-slate-800 border-slate-700" : "bg-white border-slate-200"
           }`}>
             <div
@@ -797,7 +797,7 @@ export default function AccountingManagement() {
             </div>
 
             <div className="p-4">
-            <nav className="space-y-2">
+            <nav className="ui-nav space-y-2">
                 {navItems.map((item) => {
                   const Icon = item.icon;
                   const isActive = location.pathname === item.to;
@@ -807,7 +807,7 @@ export default function AccountingManagement() {
                       key={item.to}
                       to={item.to}
                       onClick={() => setIsSidebarOpen(false)}
-                      className={`group flex items-center gap-3 rounded-xl border px-3 py-3 transition-all ${
+                      className={`ui-nav-link ${isActive ? "is-active" : ""} group flex items-center gap-3 rounded-xl border px-3 py-3 transition-all ${
                         isActive
                           ? "border-green-600 bg-green-600 text-white shadow-lg shadow-green-600/20"
                           : isDarkMode
@@ -843,8 +843,8 @@ export default function AccountingManagement() {
         </div>
       )}
 
-      <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-[288px_minmax(0,1fr)] gap-4 items-start">
-        <aside className={`sticky top-4 hidden h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)] self-start overflow-y-auto rounded-3xl border shadow-sm md:block ${
+      <div className="ui-layout max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-[288px_minmax(0,1fr)] gap-4 items-start">
+        <aside className={`ui-sidebar sticky top-4 hidden h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)] self-start overflow-y-auto rounded-3xl border shadow-sm md:block ${
           isDarkMode ? "bg-slate-800 border-slate-700" : "bg-white border-slate-200"
         }`}>
           <div className={`px-5 py-6 border-b ${isDarkMode ? "border-slate-800 bg-gradient-to-br from-green-950 to-slate-900" : "border-slate-200 bg-gradient-to-br from-green-50 via-white to-amber-50"}`}>
@@ -852,7 +852,7 @@ export default function AccountingManagement() {
           </div>
 
           <div className="p-4">
-            <nav className="space-y-2">
+            <nav className="ui-nav space-y-2">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = location.pathname === item.to;
@@ -861,7 +861,7 @@ export default function AccountingManagement() {
                   <Link
                     key={item.to}
                     to={item.to}
-                    className={`group flex items-center gap-3 rounded-xl border px-3 py-3 transition-all ${
+                    className={`ui-nav-link ${isActive ? "is-active" : ""} group flex items-center gap-3 rounded-xl border px-3 py-3 transition-all ${
                       isActive
                         ? "border-green-600 bg-green-600 text-white shadow-lg shadow-green-600/20"
                         : isDarkMode
@@ -895,7 +895,7 @@ export default function AccountingManagement() {
           </div>
         </aside>
 
-        <main className={`rounded-2xl shadow-sm overflow-hidden border ${
+        <main className={`ui-main rounded-2xl shadow-sm overflow-hidden border ${
           isDarkMode ? "bg-slate-800 border-slate-700" : "bg-white border-slate-200"
         }`}>
           <div className="px-6 pt-4 md:hidden">

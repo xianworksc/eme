@@ -411,7 +411,7 @@ export default function AdminUsers() {
 
   return (
     <div
-      className={`min-h-screen p-3 md:p-4 ${
+      className={`ui-shell ${isDarkMode ? "ui-dark" : ""} min-h-screen p-3 md:p-4 ${
         isDarkMode ? "bg-slate-950" : "bg-slate-100"
       }`}
     >
@@ -420,7 +420,7 @@ export default function AdminUsers() {
           <div className="absolute inset-0 bg-slate-950/60 backdrop-blur-[2px]" onClick={() => setIsSidebarOpen(false)}></div>
 
           <aside
-            className={`absolute left-0 top-0 h-full w-80 overflow-y-auto border-r shadow-2xl ${
+            className={`ui-sidebar absolute left-0 top-0 h-full w-80 overflow-y-auto border-r shadow-2xl ${
               isDarkMode ? "bg-slate-900 border-slate-700" : "bg-white border-slate-200"
             }`}
           >
@@ -443,14 +443,14 @@ export default function AdminUsers() {
                 <div className={`mx-auto flex h-16 w-16 items-center justify-center rounded-full border-4 shadow-sm ${isDarkMode ? "border-green-300 bg-slate-800 text-green-300" : "border-green-700 bg-white text-green-700"}`}>
                   <Landmark className="h-8 w-8" />
                 </div>
-                <h2 className={`mt-3 text-lg font-bold ${isDarkMode ? "text-white" : "text-slate-900"}`}>Municipality of Bongabong</h2>
-                <p className={`mt-1 text-xs italic ${isDarkMode ? "text-slate-400" : "text-slate-600"}`}>Attendance and Payroll Management System</p>
+                <h2 className={`ui-brand-title mt-3 text-lg font-bold ${isDarkMode ? "text-white" : "text-slate-900"}`}>Municipality of Bongabong</h2>
+                <p className={`ui-brand-subtitle mt-1 text-xs italic ${isDarkMode ? "text-slate-400" : "text-slate-600"}`}>Attendance and Payroll Management System</p>
               </div>
 
             </div>
 
             <div className="p-4">
-              <nav className="space-y-2">
+              <nav className="ui-nav space-y-2">
                 {navItems.map((item) => {
                   const Icon = item.icon;
                   const isActive = location.pathname === item.to;
@@ -460,7 +460,7 @@ export default function AdminUsers() {
                       key={item.to}
                       to={item.to}
                       onClick={() => setIsSidebarOpen(false)}
-                      className={`group flex items-center gap-3 rounded-xl border px-3 py-3 transition-all ${
+                      className={`ui-nav-link ${isActive ? "is-active" : ""} group flex items-center gap-3 rounded-xl border px-3 py-3 transition-all ${
                         isActive
                           ? "border-green-600 bg-green-600 text-white shadow-lg shadow-green-600/20"
                           : isDarkMode
@@ -496,9 +496,9 @@ export default function AdminUsers() {
         </div>
       )}
 
-      <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-[288px_minmax(0,1fr)] gap-4 items-start">
+      <div className="ui-layout max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-[288px_minmax(0,1fr)] gap-4 items-start">
         <aside
-          className={`sticky top-4 hidden h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)] self-start overflow-y-auto rounded-3xl border shadow-sm md:block ${
+          className={`ui-sidebar sticky top-4 hidden h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)] self-start overflow-y-auto rounded-3xl border shadow-sm md:block ${
             isDarkMode ? "bg-slate-900 border-slate-700" : "bg-white border-slate-200"
           }`}
         >
@@ -507,18 +507,18 @@ export default function AdminUsers() {
               isDarkMode ? "border-slate-800 bg-gradient-to-br from-green-950 to-slate-900" : "border-slate-200 bg-gradient-to-br from-green-50 via-white to-amber-50"
             }`}
           >
-            <div className="text-center">
-              <div className={`mx-auto flex h-16 w-16 items-center justify-center rounded-full border-4 shadow-sm ${isDarkMode ? "border-green-300 bg-slate-800 text-green-300" : "border-green-700 bg-white text-green-700"}`}>
+            <div className="ui-brand text-center">
+              <div className={`ui-brand-logo mx-auto flex h-16 w-16 items-center justify-center rounded-full border-4 shadow-sm ${isDarkMode ? "border-green-300 bg-slate-800 text-green-300" : "border-green-700 bg-white text-green-700"}`}>
                 <Landmark className="h-8 w-8" />
               </div>
-              <h2 className={`mt-3 text-lg font-bold ${isDarkMode ? "text-white" : "text-slate-900"}`}>Municipality of Bongabong</h2>
-              <p className={`mt-1 text-xs italic ${isDarkMode ? "text-slate-400" : "text-slate-600"}`}>Attendance and Payroll Management System</p>
+              <h2 className={`ui-brand-title mt-3 text-lg font-bold ${isDarkMode ? "text-white" : "text-slate-900"}`}>Municipality of Bongabong</h2>
+              <p className={`ui-brand-subtitle mt-1 text-xs italic ${isDarkMode ? "text-slate-400" : "text-slate-600"}`}>Attendance and Payroll Management System</p>
             </div>
 
           </div>
 
           <div className="p-4">
-            <nav className="space-y-2">
+            <nav className="ui-nav space-y-2">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = location.pathname === item.to;
@@ -527,7 +527,7 @@ export default function AdminUsers() {
                   <Link
                     key={item.to}
                     to={item.to}
-                    className={`group flex items-center gap-3 rounded-xl border px-3 py-3 transition-all ${
+                    className={`ui-nav-link ${isActive ? "is-active" : ""} group flex items-center gap-3 rounded-xl border px-3 py-3 transition-all ${
                       isActive
                         ? "border-green-600 bg-green-600 text-white shadow-lg shadow-green-600/20"
                         : isDarkMode
@@ -562,7 +562,7 @@ export default function AdminUsers() {
         </aside>
 
         <main
-          className={`rounded-2xl shadow-sm overflow-hidden border ${
+          className={`ui-main rounded-2xl shadow-sm overflow-hidden border ${
             isDarkMode ? "bg-slate-800 border-slate-700" : "bg-white border-slate-200"
           }`}
         >

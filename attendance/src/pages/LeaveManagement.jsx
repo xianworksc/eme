@@ -136,22 +136,22 @@ export default function LeaveManagement() {
   const logout = () => { clearAuthSession(); navigate("/"); };
 
   return (
-    <div className="min-h-screen bg-slate-100 p-3 text-slate-800 md:p-4">
+    <div className="ui-shell min-h-screen bg-slate-100 p-3 text-slate-800 md:p-4">
       {isSidebarOpen && (
         <div className="fixed inset-0 z-40 md:hidden">
           <button type="button" aria-label="Close menu" className="absolute inset-0 bg-slate-950/50" onClick={() => setIsSidebarOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-80 max-w-[88vw] overflow-y-auto border-r border-slate-200 bg-white shadow-2xl">
+          <aside className="ui-sidebar absolute inset-y-0 left-0 w-80 max-w-[88vw] overflow-y-auto border-r border-slate-200 bg-white shadow-2xl">
             <div className="border-b border-slate-200 bg-gradient-to-br from-green-50 via-white to-amber-50 px-5 py-6">
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0 flex-1"><SidebarBranding /></div>
                 <button type="button" onClick={() => setIsSidebarOpen(false)} className="rounded-xl border border-slate-300 p-2 text-slate-700 hover:bg-slate-100" aria-label="Close menu"><X className="h-4 w-4" /></button>
               </div>
             </div>
-            <nav className="space-y-2 p-4">
+            <nav className="ui-nav space-y-2 p-4">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = location.pathname === item.to;
-                return <Link key={item.to} to={item.to} onClick={() => setIsSidebarOpen(false)} className={`group flex items-center gap-3 rounded-xl border px-3 py-3 text-sm font-medium ${active ? "border-green-600 bg-green-600 text-white shadow-lg shadow-green-600/20" : "border-slate-200 bg-slate-50 text-slate-700 hover:border-green-200 hover:bg-green-50"}`}><span className={`inline-flex h-9 w-9 items-center justify-center rounded-xl ${active ? "bg-white/20" : "bg-white text-slate-600"}`}><Icon className="h-4 w-4" /></span>{item.label}</Link>;
+                return <Link key={item.to} to={item.to} onClick={() => setIsSidebarOpen(false)} className={`ui-nav-link ${active ? "is-active" : ""} group flex items-center gap-3 rounded-xl border px-3 py-3 text-sm font-medium ${active ? "border-green-600 bg-green-600 text-white shadow-lg shadow-green-600/20" : "border-slate-200 bg-slate-50 text-slate-700 hover:border-green-200 hover:bg-green-50"}`}><span className={`inline-flex h-9 w-9 items-center justify-center rounded-xl ${active ? "bg-white/20" : "bg-white text-slate-600"}`}><Icon className="h-4 w-4" /></span>{item.label}</Link>;
               })}
             </nav>
             <button type="button" onClick={logout} className="mx-4 mb-4 inline-flex w-[calc(100%-2rem)] items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 font-medium text-white hover:bg-slate-800"><LogOut className="h-4 w-4" />Logout</button>
@@ -159,17 +159,17 @@ export default function LeaveManagement() {
         </div>
       )}
 
-      <div className="mx-auto grid max-w-7xl grid-cols-1 items-start gap-4 md:grid-cols-[288px_minmax(0,1fr)]">
-        <aside className="sticky top-4 hidden h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)] self-start overflow-y-auto rounded-3xl border border-slate-200 bg-white shadow-sm md:block">
+      <div className="ui-layout mx-auto grid max-w-7xl grid-cols-1 items-start gap-4 md:grid-cols-[288px_minmax(0,1fr)]">
+        <aside className="ui-sidebar sticky top-4 hidden h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)] self-start overflow-y-auto rounded-3xl border border-slate-200 bg-white shadow-sm md:block">
           <div className="border-b border-slate-200 bg-gradient-to-br from-green-50 via-white to-amber-50 px-5 py-6">
             <SidebarBranding />
           </div>
           <div className="p-4">
-            <nav className="space-y-2">
+            <nav className="ui-nav space-y-2">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = location.pathname === item.to;
-                return <Link key={item.to} to={item.to} className={`group flex items-center gap-3 rounded-xl border px-3 py-3 transition-all ${active ? "border-green-600 bg-green-600 text-white shadow-lg shadow-green-600/20" : "border-slate-200 bg-slate-50 text-slate-700 hover:border-green-200 hover:bg-green-50"}`}><span className={`inline-flex h-9 w-9 items-center justify-center rounded-xl ${active ? "bg-white/20" : "bg-white text-slate-600"}`}><Icon className="h-4 w-4" /></span><span className="text-sm font-medium">{item.label}</span></Link>;
+                return <Link key={item.to} to={item.to} className={`ui-nav-link ${active ? "is-active" : ""} group flex items-center gap-3 rounded-xl border px-3 py-3 transition-all ${active ? "border-green-600 bg-green-600 text-white shadow-lg shadow-green-600/20" : "border-slate-200 bg-slate-50 text-slate-700 hover:border-green-200 hover:bg-green-50"}`}><span className={`inline-flex h-9 w-9 items-center justify-center rounded-xl ${active ? "bg-white/20" : "bg-white text-slate-600"}`}><Icon className="h-4 w-4" /></span><span className="text-sm font-medium">{item.label}</span></Link>;
               })}
             </nav>
             <button type="button" onClick={logout} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 font-medium text-white hover:bg-slate-800"><LogOut className="h-4 w-4" />Logout</button>
@@ -188,7 +188,7 @@ export default function LeaveManagement() {
           </div>
         </header>
 
-        <main className="px-1 pb-1">
+        <main className="ui-main px-1 pb-1">
           {(error || notice) && <div className={`mb-4 rounded-xl border px-4 py-3 text-sm ${error ? "border-rose-200 bg-rose-50 text-rose-800" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`} role={error ? "alert" : "status"}>{error || notice}</div>}
 
           <div className="mb-4 flex flex-wrap gap-2">

@@ -80,8 +80,8 @@ export default function ForgotPassword() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-emerald-50 via-white to-amber-50">
-      <div className="w-full max-w-md border rounded-2xl shadow-2xl overflow-hidden bg-white border-slate-200">
+    <div className="ui-auth min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-emerald-50 via-white to-amber-50">
+      <div className="ui-auth-card w-full max-w-md border rounded-2xl shadow-2xl overflow-hidden bg-white border-slate-200">
         <div className="h-1 bg-gradient-to-r from-emerald-500 via-green-500 to-amber-400" />
         <div className="p-8 md:p-10">
           <div className="text-center mb-8">

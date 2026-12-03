@@ -10,6 +10,7 @@ import adminRoutes from "./routes/adminRoutes.js";
 import attendanceRoutes from "./routes/attendanceRoutes.js";
 import accountingRoutes from "./routes/accountingRoutes.js";
 import leaveRoutes from "./routes/leaveRoutes.js";
+import settingsRoutes from "./routes/settingsRoutes.js";
 import sequelize from "./config/database.js";
 
 dotenv.config();
@@ -85,6 +86,7 @@ app.use("/api/admin", adminRoutes);
 app.use("/api/attendance", attendanceRoutes);
 app.use("/api/accounting", accountingRoutes);
 app.use("/api/leaves", leaveRoutes);
+app.use("/api/settings", settingsRoutes);
 
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {

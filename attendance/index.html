@@ -5,6 +5,18 @@
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>attendance</title>
+    <script>
+      // Apply the cached system theme before the app loads to avoid a flash
+      // of the wrong theme. The app refreshes it from the server on start.
+      (function () {
+        try {
+          var theme = localStorage.getItem("uiTheme");
+          document.documentElement.setAttribute("data-ui-theme", theme === "adminlte" ? "adminlte" : "default");
+        } catch (e) {
+          document.documentElement.setAttribute("data-ui-theme", "default");
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -208,7 +208,7 @@ export default function StaffDashboard() {
   };
 
   return (
-    <div className={`relative min-h-screen overflow-hidden p-3 md:p-4 transition-colors duration-300 ${shellClass}`}>
+    <div className={`ui-shell ${isDarkMode ? "ui-dark" : ""} relative min-h-screen overflow-hidden p-3 md:p-4 transition-colors duration-300 ${shellClass}`}>
       <div className={`pointer-events-none absolute -left-24 top-8 h-72 w-72 rounded-full blur-3xl ${isDarkMode ? "bg-emerald-500/10" : "bg-emerald-300/20"}`}></div>
       <div className={`pointer-events-none absolute -right-24 bottom-8 h-72 w-72 rounded-full blur-3xl ${isDarkMode ? "bg-amber-500/10" : "bg-amber-300/20"}`}></div>
 
@@ -216,7 +216,7 @@ export default function StaffDashboard() {
         <div className="fixed inset-0 z-40 md:hidden">
           <div className="absolute inset-0 bg-black/50" onClick={() => setIsSidebarOpen(false)}></div>
 
-          <aside className={`absolute left-0 top-0 h-full w-80 max-w-[88vw] overflow-y-auto border-r shadow-2xl backdrop-blur-xl ${panelClass}`}>
+          <aside className={`ui-sidebar absolute left-0 top-0 h-full w-80 max-w-[88vw] overflow-y-auto border-r shadow-2xl backdrop-blur-xl ${panelClass}`}>
             <div className="flex h-full flex-col p-5">
               <div className="mb-4"><SidebarBranding dark={isDarkMode} accent="emerald" /></div>
               <div className="flex items-center justify-between">
@@ -239,7 +239,7 @@ export default function StaffDashboard() {
                 {role.toUpperCase()}
               </div>
 
-              <nav className="mt-6 flex-1 space-y-2">
+              <nav className="ui-nav mt-6 flex-1 space-y-2">
                 {navItems.map((item) => {
                   const Icon = item.icon;
                   const isActive = location.pathname === item.to;
@@ -249,7 +249,7 @@ export default function StaffDashboard() {
                       key={item.to}
                       to={item.to}
                       onClick={() => setIsSidebarOpen(false)}
-                      className={`inline-flex w-full items-center gap-2 rounded-lg border px-3 py-2 transition-colors ${
+                      className={`ui-nav-link ${isActive ? "is-active" : ""} inline-flex w-full items-center gap-2 rounded-lg border px-3 py-2 transition-colors ${
                         isActive
                           ? "border-emerald-600 bg-emerald-600 text-white shadow-lg shadow-emerald-600/20"
                           : isDarkMode
@@ -277,8 +277,8 @@ export default function StaffDashboard() {
         </div>
       )}
 
-      <div className="relative z-10 mx-auto grid max-w-7xl grid-cols-1 gap-4 md:grid-cols-[288px_minmax(0,1fr)]">
-        <aside className={`sticky top-4 hidden h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)] self-start overflow-y-auto rounded-[1.75rem] border shadow-xl backdrop-blur-xl md:block ${panelClass}`}>
+      <div className="ui-layout relative z-10 mx-auto grid max-w-7xl grid-cols-1 gap-4 md:grid-cols-[288px_minmax(0,1fr)]">
+        <aside className={`ui-sidebar sticky top-4 hidden h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)] self-start overflow-y-auto rounded-[1.75rem] border shadow-xl backdrop-blur-xl md:block ${panelClass}`}>
           <div className="p-5">
             <div className="mb-4"><SidebarBranding dark={isDarkMode} accent="emerald" /></div>
             <p className="text-xs font-semibold uppercase tracking-[0.24em] text-emerald-500">Workspace</p>
@@ -289,7 +289,7 @@ export default function StaffDashboard() {
               Active session
             </div>
 
-            <nav className="mt-6 space-y-2">
+            <nav className="ui-nav mt-6 space-y-2">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = location.pathname === item.to;
@@ -298,7 +298,7 @@ export default function StaffDashboard() {
                   <Link
                     key={item.to}
                     to={item.to}
-                    className={`inline-flex w-full items-center gap-2 rounded-lg border px-3 py-2 transition-colors ${
+                    className={`ui-nav-link ${isActive ? "is-active" : ""} inline-flex w-full items-center gap-2 rounded-lg border px-3 py-2 transition-colors ${
                       isActive
                         ? "border-emerald-600 bg-emerald-600 text-white shadow-lg shadow-emerald-600/20"
                         : isDarkMode
@@ -324,7 +324,7 @@ export default function StaffDashboard() {
           </div>
         </aside>
 
-        <main className={`overflow-hidden rounded-[1.75rem] border shadow-2xl backdrop-blur-xl ${surfaceClass}`}>
+        <main className={`ui-main overflow-hidden rounded-[1.75rem] border shadow-2xl backdrop-blur-xl ${surfaceClass}`}>
           <div className={`relative flex items-center justify-between border-b px-5 py-4 md:px-6 ${isDarkMode ? "border-slate-700 bg-slate-900/50" : "border-slate-200 bg-white/60"}`}>
             <div className="flex items-center gap-3">
               <button

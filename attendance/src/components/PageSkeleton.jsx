@@ -1,7 +1,7 @@
 export default function PageSkeleton({ dark = false, type = "auth" }) {
   const wrapperClass = dark
-    ? "min-h-screen p-4 md:p-6 bg-gradient-to-br from-emerald-950 via-slate-900 to-emerald-900"
-    : "min-h-screen p-4 md:p-6 bg-gradient-to-br from-emerald-50 via-white to-amber-50";
+    ? "ui-skeleton ui-dark min-h-screen p-4 md:p-6 bg-gradient-to-br from-emerald-950 via-slate-900 to-emerald-900"
+    : "ui-skeleton min-h-screen p-4 md:p-6 bg-gradient-to-br from-emerald-50 via-white to-amber-50";
 
   if (type === "dashboard") {
     return (

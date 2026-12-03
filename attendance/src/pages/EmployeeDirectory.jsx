@@ -462,7 +462,7 @@ export default function EmployeeDirectory() {
       )
     );
     setEditingEmployee(null);
-    setNotice(`${result?.message || "Salary grade saved."}${result?.profileSynced ? " Salary profile updated." : ""}`);
+    setNotice(result?.message || "Salary grade saved.");
   };
 
   if (pageLoading) {

@@ -12,9 +12,12 @@ import { lookupMonthlySalary } from "../utils/salarySchedule.js";
 import { computeGovernmentDeductions, normalizeDeductionOptions, payPeriodMonthFraction } from "../utils/governmentDeductions.js";
 import { getDeductionSettings } from "../utils/deductionSettingsService.js";
 import {
+  SALARY_GRADE_CATEGORIES,
   applyAssignedSalary,
+  buildSalaryBasis,
   describeAssignedSalary,
   getSalaryScheduleSettings,
+  missingSalaryGradeMessage,
   resolveAssignedSalary
 } from "../utils/salaryGradeService.js";
 
@@ -317,6 +320,20 @@ const withAssignedSalary = async (payload, date) => {
   });
   const { payload: nextPayload, applied } = applyAssignedSalary(payload, assigned);
   return { payload: nextPayload, salaryGradeInfo: describeAssignedSalary(assigned, applied) };
+};
+
+/**
+ * Regular/COS pay is priced from the employee's Salary Grade. When the grade
+ * is missing and no manual amount was given, say so instead of the generic
+ * "salary grade amount greater than 0" validation message.
+ */
+const explainSalaryError = (error, payload, salaryGradeInfo) => {
+  const category = String(payload?.employeeCategory || "regular").trim().toLowerCase();
+  const amount = Number(payload?.salaryGradeAmount || 0);
+  if (SALARY_GRADE_CATEGORIES.includes(category) && !salaryGradeInfo && !(amount > 0)) {
+    return missingSalaryGradeMessage(payload?.employeeName, category);
+  }
+  return error;
 };
 
 const computeSalaryBreakdown = (payload, fallback = {}, deductionSettings = null) => {
@@ -767,7 +784,7 @@ export const previewSalaryComputation = async (req, res) => {
     const result = computeSalaryBreakdown(pricedPayload, {}, (await getDeductionSettings()).settings);
 
     if (result.error) {
-      return res.status(400).json({ message: result.error, salaryGradeInfo });
+      return res.status(400).json({ message: explainSalaryError(result.error, pricedPayload, salaryGradeInfo), salaryGradeInfo });
     }
 
     const computation = result.computation;
@@ -783,7 +800,56 @@ export const previewSalaryComputation = async (req, res) => {
   }
 };
 
-export const getSalaryProfiles = async (req, res) => {
+/**
+ * GET /api/accounting/salary-basis?employeeBiometricId=…&date=YYYY-MM-DD
+ * The employee's pay basis from their assigned Salary Grade + Step, priced
+ * from the salary schedule in effect on `date` (the pay period start).
+ */
+export const getSalaryBasis = async (req, res) => {
+  try {
+    const scope = await getRequesterScope(req.user.id);
+
+    if (!scope.requester) {
+      return res.status(401).json({ message: "Unauthorized request." });
+    }
+
+    const employeeBiometricId = String(req.query.employeeBiometricId || "").trim();
+    if (!employeeBiometricId) {
+      return res.status(400).json({ message: "Employee biometric ID is required." });
+    }
+
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || "")) ? req.query.date : undefined;
+    const category = VALID_EMPLOYEE_CATEGORIES.includes(String(req.query.category || "").toLowerCase())
+      ? String(req.query.category).toLowerCase()
+      : undefined;
+
+    const employee = await User.findOne({
+      where: { employeeBiometricId },
+      attributes: ["id", "CompleteName", "employeeBiometricId", "campus", "position", "employeeCategory", "salaryGrade", "salaryStep"]
+    });
+    const settings = await getSalaryScheduleSettings();
+    const assigned = employee?.salaryGrade && employee?.salaryStep
+      ? lookupMonthlySalary({ grade: employee.salaryGrade, step: employee.salaryStep, date, settings })
+      : null;
+    const hasProfile = Boolean(await SalaryProfile.count({ where: { employeeBiometricId } }));
+
+    res.json({
+      ...buildSalaryBasis({ employee, assigned, category }),
+      date: date || null,
+      hasProfile
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+};
+
+/**
+ * GET /api/accounting/payroll-employees
+ * Employees who can be paid (accounts with a biometric ID), with their Salary
+ * Grade + Step priced from the current schedule. Payroll is driven by this
+ * employee record — there are no separate salary profiles to maintain.
+ */
+export const getPayrollEmployees = async (req, res) => {
   try {
     const scope = await getRequesterScope(req.user.id);
 
@@ -796,17 +862,6 @@ export const getSalaryProfiles = async (req, res) => {
     if (campusFilter === "__invalid__") {
       return res.status(400).json({ message: "Invalid office filter." });
     }
-
-    const where = {};
-
-    if (campusFilter) {
-      where.campus = campusFilter;
-    }
-
-    const profiles = await SalaryProfile.findAll({
-      where,
-      order: [["employeeName", "ASC"], ["id", "DESC"]]
-    });
 
     const employeeWhere = {
       employeeBiometricId: { [Op.ne]: null },
@@ -833,200 +888,72 @@ export const getSalaryProfiles = async (req, res) => {
           : null
       }));
 
-    res.json({ profiles, employees, salarySettings });
+    res.json({ employees, salarySettings });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 };
 
-export const createSalaryProfile = async (req, res) => {
-  try {
-    const scope = await getRequesterScope(req.user.id);
+/**
+ * Recurring pay items carried into a new payslip automatically: taken from
+ * the employee's most recent earlier payslip, else from a legacy salary
+ * profile (read-only; profiles are no longer edited), else blank.
+ */
+const resolvePayslipDefaults = async (employeeBiometricId, payPeriodStart) => {
+  const latest = await SalaryRecord.findOne({
+    where: { employeeBiometricId, payPeriodStart: { [Op.lt]: payPeriodStart } },
+    order: [["payPeriodEnd", "DESC"], ["id", "DESC"]]
+  }) || await SalaryRecord.findOne({
+    where: { employeeBiometricId },
+    order: [["payPeriodEnd", "DESC"], ["id", "DESC"]]
+  });
 
-    if (!scope.requester) {
-      return res.status(401).json({ message: "Unauthorized request." });
-    }
-
-    const employeeBiometricId = String(req.body?.employeeBiometricId || "").trim();
-    const employeeName = String(req.body?.employeeName || "").trim();
-    const employeeCategory = String(req.body?.employeeCategory || "").trim().toLowerCase();
-    const employeeBiometricIdForGrade = String(req.body?.employeeBiometricId || "").trim();
-    const { payload: gradedBody } = await withAssignedSalary(
-      { ...(req.body || {}), employeeBiometricId: employeeBiometricIdForGrade, employeeCategory },
-      new Date()
-    );
-    const salaryGrade = normalizeSalaryGradeLabel(gradedBody?.salaryGrade);
-    const salaryGradeAmount = Math.max(0, parseNumber(gradedBody?.salaryGradeAmount) || 0);
-    const dailyRate = Math.max(0, parseNumber(req.body?.dailyRate) || 0);
-    const defaultAllowance = Math.max(0, parseNumber(req.body?.defaultAllowance) || 0);
-    const defaultTaxDeduction = Math.max(0, parseNumber(req.body?.defaultTaxDeduction) || 0);
-    const defaultSssDeduction = Math.max(0, parseNumber(req.body?.defaultSssDeduction) || 0);
-    const defaultGsisDeduction = Math.max(0, parseNumber(req.body?.defaultGsisDeduction) || 0);
-    const defaultPhilhealthDeduction = Math.max(0, parseNumber(req.body?.defaultPhilhealthDeduction) || 0);
-    const defaultPagibigDeduction = Math.max(0, parseNumber(req.body?.defaultPagibigDeduction) || 0);
-    const defaultOtherDeduction = Math.max(0, parseNumber(req.body?.defaultOtherDeduction) || 0);
-    const autoGovernmentDeductions = req.body?.autoGovernmentDeductions !== undefined
-      ? Boolean(req.body.autoGovernmentDeductions)
-      : true;
-
-    if (!employeeBiometricId) {
-      return res.status(400).json({ message: "Employee biometric ID is required." });
-    }
-
-    if (!employeeName) {
-      return res.status(400).json({ message: "Employee name is required." });
-    }
-
-    if (!VALID_EMPLOYEE_CATEGORIES.includes(employeeCategory)) {
-      return res.status(400).json({ message: "Employee category must be regular, cos, or job_order." });
-    }
-
-    if (["regular", "cos"].includes(employeeCategory) && salaryGradeAmount <= 0) {
-      return res.status(400).json({ message: "Salary grade amount must be greater than 0 for regular/COS." });
-    }
-
-    if (employeeCategory === "job_order" && dailyRate <= 0) {
-      return res.status(400).json({ message: "Daily rate must be greater than 0 for job order." });
-    }
-
-    const campus = resolveCampusForWrite(scope, req.body?.campus ?? req.body?.department);
-
-    if (!campus) {
-      return res.status(400).json({ message: "Office is required and must be valid." });
-    }
-
-    const existing = await SalaryProfile.findOne({ where: { employeeBiometricId } });
-
-    if (existing) {
-      return res.status(400).json({ message: "Salary profile already exists for this biometric ID." });
-    }
-
-    const profile = await SalaryProfile.create({
-      employeeBiometricId,
-      employeeName,
-      employeeCategory,
-      salaryGrade: salaryGrade || null,
-      salaryGradeAmount,
-      dailyRate,
-      defaultAllowance,
-      defaultTaxDeduction,
-      defaultSssDeduction,
-      defaultGsisDeduction,
-      defaultPhilhealthDeduction,
-      defaultPagibigDeduction,
-      defaultOtherDeduction,
-      autoGovernmentDeductions,
-      deductionOptions: normalizeDeductionOptions(req.body?.deductionOptions, employeeCategory, (await getDeductionSettings()).settings),
-      campus,
-      createdBy: req.user.id
-    });
-
-    res.status(201).json({ profile });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
+  if (latest) {
+    return {
+      source: "last_payslip",
+      employeeName: latest.employeeName,
+      period: { start: latest.payPeriodStart, end: latest.payPeriodEnd },
+      employeeCategory: latest.employeeCategory,
+      salaryGrade: latest.salaryGrade,
+      salaryGradeAmount: Number(latest.salaryGradeAmount || 0),
+      dailyRate: Number(latest.dailyRate || 0),
+      allowance: Number(latest.allowance || 0),
+      taxDeduction: Number(latest.taxDeduction || 0),
+      sssDeduction: Number(latest.sssDeduction || 0),
+      gsisDeduction: Number(latest.gsisDeduction || 0),
+      philhealthDeduction: Number(latest.philhealthDeduction || 0),
+      pagibigDeduction: Number(latest.pagibigDeduction || 0),
+      otherDeduction: Number(latest.otherDeduction || 0),
+      autoGovernmentDeductions: latest.autoGovernmentDeductions !== false,
+      deductionOptions: latest.deductionOptions,
+      campus: latest.campus
+    };
   }
-};
 
-export const updateSalaryProfile = async (req, res) => {
-  try {
-    const scope = await getRequesterScope(req.user.id);
-
-    if (!scope.requester) {
-      return res.status(401).json({ message: "Unauthorized request." });
-    }
-
-    const profile = await SalaryProfile.findByPk(req.params.id);
-
-    if (!profile) {
-      return res.status(404).json({ message: "Salary profile not found." });
-    }
-
-    const employeeName = String(req.body?.employeeName || profile.employeeName).trim();
-    const employeeCategory = String(req.body?.employeeCategory || profile.employeeCategory).trim().toLowerCase();
-    const { payload: gradedBody } = await withAssignedSalary({
-      salaryGrade: req.body?.salaryGrade ?? profile.salaryGrade,
-      salaryGradeAmount: req.body?.salaryGradeAmount ?? profile.salaryGradeAmount,
-      employeeBiometricId: profile.employeeBiometricId,
-      employeeCategory
-    }, new Date());
-    const salaryGrade = normalizeSalaryGradeLabel(gradedBody.salaryGrade);
-    const salaryGradeAmount = Math.max(0, parseNumber(gradedBody.salaryGradeAmount) || 0);
-    const dailyRate = Math.max(0, parseNumber(req.body?.dailyRate ?? profile.dailyRate) || 0);
-    const defaultAllowance = Math.max(0, parseNumber(req.body?.defaultAllowance ?? profile.defaultAllowance) || 0);
-    const defaultTaxDeduction = Math.max(0, parseNumber(req.body?.defaultTaxDeduction ?? profile.defaultTaxDeduction) || 0);
-    const defaultSssDeduction = Math.max(0, parseNumber(req.body?.defaultSssDeduction ?? profile.defaultSssDeduction) || 0);
-    const defaultGsisDeduction = Math.max(0, parseNumber(req.body?.defaultGsisDeduction ?? profile.defaultGsisDeduction) || 0);
-    const defaultPhilhealthDeduction = Math.max(0, parseNumber(req.body?.defaultPhilhealthDeduction ?? profile.defaultPhilhealthDeduction) || 0);
-    const defaultPagibigDeduction = Math.max(0, parseNumber(req.body?.defaultPagibigDeduction ?? profile.defaultPagibigDeduction) || 0);
-    const defaultOtherDeduction = Math.max(0, parseNumber(req.body?.defaultOtherDeduction ?? profile.defaultOtherDeduction) || 0);
-    const autoGovernmentDeductions = req.body?.autoGovernmentDeductions !== undefined
-      ? Boolean(req.body.autoGovernmentDeductions)
-      : Boolean(profile.autoGovernmentDeductions);
-
-    if (!employeeName) {
-      return res.status(400).json({ message: "Employee name is required." });
-    }
-
-    if (!VALID_EMPLOYEE_CATEGORIES.includes(employeeCategory)) {
-      return res.status(400).json({ message: "Employee category must be regular, cos, or job_order." });
-    }
-
-    if (["regular", "cos"].includes(employeeCategory) && salaryGradeAmount <= 0) {
-      return res.status(400).json({ message: "Salary grade amount must be greater than 0 for regular/COS." });
-    }
-
-    if (employeeCategory === "job_order" && dailyRate <= 0) {
-      return res.status(400).json({ message: "Daily rate must be greater than 0 for job order." });
-    }
-
-    const campus = resolveCampusForWrite(scope, req.body?.campus ?? req.body?.department ?? profile.campus);
-
-    if (!campus) {
-      return res.status(400).json({ message: "Office must be a valid option." });
-    }
-
-    profile.employeeName = employeeName;
-    profile.employeeCategory = employeeCategory;
-    profile.salaryGrade = salaryGrade || null;
-    profile.salaryGradeAmount = salaryGradeAmount;
-    profile.dailyRate = dailyRate;
-    profile.defaultAllowance = defaultAllowance;
-    profile.defaultTaxDeduction = defaultTaxDeduction;
-    profile.defaultSssDeduction = defaultSssDeduction;
-    profile.defaultGsisDeduction = defaultGsisDeduction;
-    profile.defaultPhilhealthDeduction = defaultPhilhealthDeduction;
-    profile.defaultPagibigDeduction = defaultPagibigDeduction;
-    profile.defaultOtherDeduction = defaultOtherDeduction;
-    profile.autoGovernmentDeductions = autoGovernmentDeductions;
-    profile.deductionOptions = normalizeDeductionOptions(req.body?.deductionOptions ?? profile.deductionOptions, employeeCategory, (await getDeductionSettings()).settings);
-    profile.campus = campus;
-    await profile.save();
-
-    res.json({ profile });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
+  const profile = await SalaryProfile.findOne({ where: { employeeBiometricId } });
+  if (profile) {
+    return {
+      source: "legacy_profile",
+      employeeName: profile.employeeName,
+      period: null,
+      employeeCategory: profile.employeeCategory,
+      salaryGrade: profile.salaryGrade,
+      salaryGradeAmount: Number(profile.salaryGradeAmount || 0),
+      dailyRate: Number(profile.dailyRate || 0),
+      allowance: Number(profile.defaultAllowance || 0),
+      taxDeduction: Number(profile.defaultTaxDeduction || 0),
+      sssDeduction: Number(profile.defaultSssDeduction || 0),
+      gsisDeduction: Number(profile.defaultGsisDeduction || 0),
+      philhealthDeduction: Number(profile.defaultPhilhealthDeduction || 0),
+      pagibigDeduction: Number(profile.defaultPagibigDeduction || 0),
+      otherDeduction: Number(profile.defaultOtherDeduction || 0),
+      autoGovernmentDeductions: Boolean(profile.autoGovernmentDeductions),
+      deductionOptions: profile.deductionOptions,
+      campus: profile.campus
+    };
   }
-};
 
-export const deleteSalaryProfile = async (req, res) => {
-  try {
-    const scope = await getRequesterScope(req.user.id);
-
-    if (!scope.requester) {
-      return res.status(401).json({ message: "Unauthorized request." });
-    }
-
-    const profile = await SalaryProfile.findByPk(req.params.id);
-
-    if (!profile) {
-      return res.status(404).json({ message: "Salary profile not found." });
-    }
-
-    await profile.destroy();
-    res.json({ message: "Salary profile deleted." });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
+  return null;
 };
 
 export const autofillSalaryFromAttendance = async (req, res) => {
@@ -1049,10 +976,14 @@ export const autofillSalaryFromAttendance = async (req, res) => {
       return res.status(400).json({ message: "Pay period dates must be YYYY-MM-DD." });
     }
 
-    const profile = await SalaryProfile.findOne({ where: { employeeBiometricId } });
+    const employee = await User.findOne({
+      where: { employeeBiometricId },
+      attributes: ["id", "CompleteName", "employeeBiometricId", "campus", "employeeCategory", "salaryGrade", "salaryStep"]
+    });
+    const defaults = await resolvePayslipDefaults(employeeBiometricId, payPeriodStart);
 
-    if (!profile) {
-      return res.status(404).json({ message: "Salary profile not found for this employee." });
+    if (!employee && !defaults) {
+      return res.status(404).json({ message: "No employee account or earlier payslip uses this biometric ID." });
     }
 
     const payrollResolution = await resolvePayrollAttendance({
@@ -1063,23 +994,29 @@ export const autofillSalaryFromAttendance = async (req, res) => {
     const attendanceCounts = payrollResolution.attendance;
     const { settings: deductionSettings } = await getDeductionSettings();
 
+    // Everything comes from the employee account automatically: category,
+    // office and — for regular/COS — pay from the assigned Salary Grade
+    // (applied below). Recurring items (JO daily rate, allowance, deduction
+    // choices) carry over from the last payslip.
+    const employeeCategory = String(employee?.employeeCategory || defaults?.employeeCategory || "regular").trim().toLowerCase();
+    const sameCategory = defaults && String(defaults.employeeCategory || "").toLowerCase() === employeeCategory;
     const baseSuggestion = {
-      employeeName: profile.employeeName,
-      employeeBiometricId: profile.employeeBiometricId,
-      employeeCategory: profile.employeeCategory,
-      salaryGrade: profile.salaryGrade,
-      salaryGradeAmount: Number(profile.salaryGradeAmount || 0),
-      dailyRate: Number(profile.dailyRate || 0),
-      allowance: Number(profile.defaultAllowance || 0),
-      taxDeduction: Number(profile.defaultTaxDeduction || 0),
-      sssDeduction: Number(profile.defaultSssDeduction || 0),
-      gsisDeduction: Number(profile.defaultGsisDeduction || 0),
-      philhealthDeduction: Number(profile.defaultPhilhealthDeduction || 0),
-      pagibigDeduction: Number(profile.defaultPagibigDeduction || 0),
-      otherDeduction: Number(profile.defaultOtherDeduction || 0),
-      autoGovernmentDeductions: Boolean(profile.autoGovernmentDeductions),
-      deductionOptions: normalizeDeductionOptions(profile.deductionOptions, profile.employeeCategory, deductionSettings),
-      campus: profile.campus,
+      employeeName: employee?.CompleteName || defaults?.employeeName || "",
+      employeeBiometricId,
+      employeeCategory: VALID_EMPLOYEE_CATEGORIES.includes(employeeCategory) ? employeeCategory : "regular",
+      salaryGrade: sameCategory ? defaults.salaryGrade || null : null,
+      salaryGradeAmount: sameCategory ? defaults.salaryGradeAmount : 0,
+      dailyRate: sameCategory ? defaults.dailyRate : 0,
+      allowance: defaults?.allowance || 0,
+      taxDeduction: defaults?.taxDeduction || 0,
+      sssDeduction: defaults?.sssDeduction || 0,
+      gsisDeduction: defaults?.gsisDeduction || 0,
+      philhealthDeduction: defaults?.philhealthDeduction || 0,
+      pagibigDeduction: defaults?.pagibigDeduction || 0,
+      otherDeduction: defaults?.otherDeduction || 0,
+      autoGovernmentDeductions: defaults ? defaults.autoGovernmentDeductions : true,
+      deductionOptions: normalizeDeductionOptions(sameCategory ? defaults.deductionOptions : null, employeeCategory, deductionSettings),
+      campus: normalizeCampusValue(employee?.campus) || defaults?.campus || null,
       payPeriodStart,
       payPeriodEnd,
       ...payrollResolution.payrollData
@@ -1089,11 +1026,21 @@ export const autofillSalaryFromAttendance = async (req, res) => {
     const result = computeSalaryBreakdown(suggested, {}, deductionSettings);
 
     if (result.error) {
-      return res.status(400).json({ message: result.error, salaryGradeInfo });
+      // Still return the suggestion so the form can show the employee and
+      // the attendance counts next to the explanation.
+      return res.status(400).json({
+        message: explainSalaryError(result.error, suggested, salaryGradeInfo),
+        salaryGradeInfo,
+        suggested,
+        attendance: attendanceCounts,
+        defaultsSource: defaults?.source || null,
+        defaultsPeriod: defaults?.period || null
+      });
     }
 
     res.json({
-      profile,
+      defaultsSource: defaults?.source || null,
+      defaultsPeriod: defaults?.period || null,
       salaryGradeInfo,
       attendance: attendanceCounts,
       leavePayroll: payrollResolution.leavePayroll,
@@ -1234,7 +1181,7 @@ export const createSalaryRecord = async (req, res) => {
     const result = computeSalaryBreakdown(pricedPayload, {}, (await getDeductionSettings()).settings);
 
     if (result.error) {
-      return res.status(400).json({ message: result.error, salaryGradeInfo });
+      return res.status(400).json({ message: explainSalaryError(result.error, pricedPayload, salaryGradeInfo), salaryGradeInfo });
     }
 
     const computation = result.computation;

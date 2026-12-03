@@ -11,6 +11,13 @@ const localToday = () => {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 };
 
+// Users has `timestamps: false`, so there is no createdAt column to select.
+export const ANALYTICS_USER_ATTRIBUTES = ["id", "CompleteName", "employeeBiometricId", "department", "campus", "employeeCategory", "salaryGrade", "officialTime", "isBanned"];
+
+export const ANALYTICS_ATTENDANCE_ATTRIBUTES = ["matchedUserId", "employeeBiometricId", "attendanceDate", "timeIn", "timeOut", "amTimeIn", "amTimeOut", "noonTimeOut", "noonTimeIn", "pmTimeIn", "pmTimeOut", "remarks"];
+export const ANALYTICS_LEAVE_ATTRIBUTES = ["id", "userId", "leaveType", "startDate", "endDate", "status", "payType", "startDayFraction", "endDayFraction"];
+export const ANALYTICS_PAYROLL_ATTRIBUTES = ["payPeriodEnd", "employeeCategory", "grossSalary", "netSalary", "totalDeduction", "employerContribution", "gsisDeduction", "philhealthDeduction", "pagibigDeduction", "sssDeduction", "taxDeduction", "otherDeduction", "status"];
+
 const departmentOf = (user) => String(user.campus || user.department || "").trim().toLowerCase() || "unassigned";
 
 /**
@@ -33,7 +40,7 @@ export const getDashboardAnalytics = async (req, res) => {
 
     const users = await User.findAll({
       where: { role: { [Op.ne]: "admin" } },
-      attributes: ["id", "CompleteName", "employeeBiometricId", "department", "campus", "employeeCategory", "salaryGrade", "officialTime", "isBanned", "createdAt"]
+      attributes: ANALYTICS_USER_ATTRIBUTES
     });
     const scopedUsers = users
       .filter((user) => !user.isBanned)
@@ -49,8 +56,7 @@ export const getDashboardAnalytics = async (req, res) => {
       category: user.employeeCategory || null,
       biometricId: user.employeeBiometricId || null,
       salaryGrade: user.salaryGrade || null,
-      schedule: resolveUserOfficialTime(user, config).schedule,
-      createdAt: user.createdAt
+      schedule: resolveUserOfficialTime(user, config).schedule
     }));
 
     const userIds = employees.map((employee) => employee.id);
@@ -73,7 +79,7 @@ export const getDashboardAnalytics = async (req, res) => {
             { [Op.or]: ownership }
           ]
         },
-        attributes: ["matchedUserId", "employeeBiometricId", "attendanceDate", "timeIn", "timeOut", "amTimeIn", "amTimeOut", "noonTimeOut", "noonTimeIn", "pmTimeIn", "pmTimeOut", "remarks"],
+        attributes: ANALYTICS_ATTENDANCE_ATTRIBUTES,
         raw: true
       });
     }
@@ -87,7 +93,7 @@ export const getDashboardAnalytics = async (req, res) => {
             { endDate: { [Op.gte]: addDays(today, -(days * 2 + 14)) } }
           ]
         },
-        attributes: ["id", "userId", "leaveType", "startDate", "endDate", "status", "payType", "startDayFraction", "endDayFraction"],
+        attributes: ANALYTICS_LEAVE_ATTRIBUTES,
         raw: true
       })
       : [];
@@ -100,7 +106,7 @@ export const getDashboardAnalytics = async (req, res) => {
       if (departmentFilter) payrollWhere.campus = departmentFilter;
       payroll = await SalaryRecord.findAll({
         where: payrollWhere,
-        attributes: ["payPeriodEnd", "employeeCategory", "grossSalary", "netSalary", "totalDeduction", "employerContribution", "gsisDeduction", "philhealthDeduction", "pagibigDeduction", "sssDeduction", "taxDeduction", "otherDeduction", "status"],
+        attributes: ANALYTICS_PAYROLL_ATTRIBUTES,
         raw: true
       });
     }

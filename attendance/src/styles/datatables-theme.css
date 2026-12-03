@@ -457,6 +457,36 @@ html[data-ui-theme="adminlte"] .employee-dt .dt-badge {
 .ui-dark .employee-dt .dt-sg__amount { color: var(--color-emerald-300); }
 
 .employee-dt td.dt-actions-cell { text-align: right; }
+.employee-dt .dt-action-group { display: inline-flex; gap: 0.375rem; }
+
+/* Official time cell */
+.employee-dt .dt-ot {
+  display: inline-flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.employee-dt .dt-ot__days {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-weight: 600;
+  color: var(--edt-strong);
+}
+.employee-dt .dt-ot__hours {
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-slate-500);
+}
+.employee-dt .dt-ot__source {
+  font-size: 0.6875rem;
+  font-weight: 500;
+  color: var(--color-slate-400);
+}
+.employee-dt .dt-ot__source--employee { color: var(--color-violet-600); }
+.employee-dt .dt-ot__source--office { color: var(--color-sky-600); }
+.ui-dark .employee-dt .dt-ot__hours { color: var(--color-slate-400); }
+.ui-dark .employee-dt .dt-ot__source--employee { color: var(--color-violet-300); }
+.ui-dark .employee-dt .dt-ot__source--office { color: var(--color-sky-300); }
 .employee-dt .dt-action-btn {
   display: inline-flex;
   align-items: center;

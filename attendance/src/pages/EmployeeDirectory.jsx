@@ -28,10 +28,22 @@ import "datatables.net-responsive-dt/css/responsive.dataTables.css";
 import PageSkeleton from "../components/PageSkeleton";
 import AppShell from "../components/AppShell";
 import SalaryGradeModal from "../components/SalaryGradeModal";
+import OfficialTimeModal from "../components/OfficialTimeModal";
 import { getAuthToken } from "../utils/authSession";
 import { fetchSalarySchedule, formatEffectiveDate, formatPeso } from "../utils/salaryGrades";
 import { getNetworkBasedSkeletonDelay, wait } from "../utils/networkSkeleton";
 import { formatDepartmentLabel, UNASSIGNED_DEPARTMENT_LABEL } from "../utils/departments";
+import {
+  ARRANGEMENT_LABELS,
+  FALLBACK_PRESETS,
+  SOURCE_LABELS,
+  describeTimes,
+  fetchOfficialTimeSettings,
+  formatDays,
+  formatHours,
+  requiredMinutesPerDay,
+  saveEmployeeOfficialTime
+} from "../utils/officialTime";
 
 // Excel export needs JSZip.
 window.JSZip = JSZip;
@@ -147,15 +159,24 @@ const columns = [
     }
   },
   {
-    data: "shiftSchedule",
-    title: "Schedule",
-    className: "dt-nowrap",
-    responsivePriority: 8,
-    render: (data, type, row) => {
-      const text = [data, row.flexiTime ? "Flexi-time" : ""].filter(Boolean).join(" · ");
-      if (type !== "display") return text;
-      if (!data && !row.flexiTime) return DASH;
-      return `${data ? escapeHtml(data) : ""}${row.flexiTime ? ' <span class="dt-badge dt-badge--primary">Flexi</span>' : ""}`;
+    data: "officialTime",
+    title: "Official Time",
+    className: "dt-nowrap dt-left",
+    responsivePriority: 6,
+    render: (data, type) => {
+      if (!data) return type === "display" ? DASH : "";
+      const days = formatDays(data.workDays);
+      const times = describeTimes(data);
+      const text = `${days}, ${times} (${formatHours(requiredMinutesPerDay(data))} hrs/day)`;
+      if (type === "sort" || type === "type") return `${data.workDays.length}-${data.timeIn}`;
+      if (type !== "display") return `${text}${data.source === "employee" ? " (personal)" : ""}`;
+      const tags = [
+        data.arrangement === "compressed" || data.arrangement === "flexitime"
+          ? `<span class="dt-badge dt-badge--${data.arrangement === "compressed" ? "success" : "info"}">${escapeHtml(ARRANGEMENT_LABELS[data.arrangement])}</span>`
+          : "",
+        `<span class="dt-ot__source dt-ot__source--${escapeHtml(data.source)}">${escapeHtml(SOURCE_LABELS[data.source] || "")}</span>`
+      ].join("");
+      return `<div class="dt-ot"><span class="dt-ot__days">${escapeHtml(days)} ${tags}</span><span class="dt-ot__hours">${escapeHtml(times)} · ${escapeHtml(formatHours(requiredMinutesPerDay(data)))}h/day</span></div>`;
     }
   },
   {
@@ -198,7 +219,7 @@ const columns = [
     // Click is handled by event delegation on the table wrapper.
     render: (data, type, row) =>
       type === "display"
-        ? `<button type="button" class="dt-action-btn" data-sg-edit="${escapeHtml(row.id)}" title="Set salary grade for ${escapeHtml(row.CompleteName)}">${row.salaryGrade ? "Edit SG" : "Set SG"}</button>`
+        ? `<span class="dt-action-group"><button type="button" class="dt-action-btn" data-ot-edit="${escapeHtml(row.id)}" title="Set official time for ${escapeHtml(row.CompleteName)}">Official time</button><button type="button" class="dt-action-btn" data-sg-edit="${escapeHtml(row.id)}" title="Set salary grade for ${escapeHtml(row.CompleteName)}">${row.salaryGrade ? "Edit SG" : "Set SG"}</button></span>`
         : ""
   }
 ];
@@ -231,6 +252,8 @@ export default function EmployeeDirectory() {
   const [onlyWithoutGrade, setOnlyWithoutGrade] = useState(false);
   const [salarySchedule, setSalarySchedule] = useState(null);
   const [editingEmployee, setEditingEmployee] = useState(null);
+  const [officialTimeSettings, setOfficialTimeSettings] = useState(null);
+  const [editingOfficialTime, setEditingOfficialTime] = useState(null);
 
   useEffect(() => {
     localStorage.setItem("theme", isDarkMode ? "dark" : "light");
@@ -261,9 +284,11 @@ export default function EmployeeDirectory() {
         headers: { Authorization: `Bearer ${token}` }
       });
       const scheduleRequest = fetchSalarySchedule(API).catch(() => null);
-      const [res, schedule] = await Promise.all([
+      const officialTimeRequest = fetchOfficialTimeSettings(API).catch(() => null);
+      const [res, schedule, officialTime] = await Promise.all([
         request,
         scheduleRequest,
+        officialTimeRequest,
         initial ? wait(getNetworkBasedSkeletonDelay()) : null
       ]);
       const data = await res.json().catch(() => ({}));
@@ -280,6 +305,7 @@ export default function EmployeeDirectory() {
 
       setEmployees(rows);
       if (schedule) setSalarySchedule(schedule);
+      if (officialTime) setOfficialTimeSettings(officialTime);
     } catch {
       setError("Connection error while loading employees.");
     } finally {
@@ -386,10 +412,34 @@ export default function EmployeeDirectory() {
   // Delegated click handler for the "Set SG" buttons rendered by DataTables
   // (works for Responsive child rows too).
   const handleTableClick = (event) => {
+    const officialTimeButton = event.target.closest("[data-ot-edit]");
+    if (officialTimeButton) {
+      const employee = employees.find((item) => String(item.id) === officialTimeButton.getAttribute("data-ot-edit"));
+      if (employee) setEditingOfficialTime(employee);
+      return;
+    }
     const button = event.target.closest("[data-sg-edit]");
     if (!button) return;
     const employee = employees.find((item) => String(item.id) === button.getAttribute("data-sg-edit"));
     if (employee) setEditingEmployee(employee);
+  };
+
+  // The schedule an employee falls back to without a personal one.
+  const inheritedOfficialTime = (employee) => {
+    const office = officialTimeSettings?.offices?.[String(employee?.department || "").trim().toLowerCase()];
+    return office
+      ? { schedule: office, label: `Follow the ${formatDepartmentLabel(employee.department)} schedule` }
+      : { schedule: officialTimeSettings?.default || FALLBACK_PRESETS.standard, label: "Follow the default official time" };
+  };
+
+  const saveOfficialTime = async (schedule) => {
+    const employee = editingOfficialTime;
+    const result = await saveEmployeeOfficialTime(API, employee.id, schedule);
+    setEmployees((current) =>
+      current.map((item) => (item.id === employee.id ? { ...item, officialTime: result.user.officialTime } : item))
+    );
+    setEditingOfficialTime(null);
+    setNotice(result.message);
   };
 
   const handleSalaryGradeSaved = (result) => {
@@ -474,7 +524,21 @@ export default function EmployeeDirectory() {
           Refresh
         </button>
       )}
-      overlay={editingEmployee && scheduleMeta ? (
+      overlay={editingOfficialTime ? (
+        <OfficialTimeModal
+          title="Set official time"
+          subtitle={[editingOfficialTime.CompleteName, editingOfficialTime.position, editingOfficialTime.departmentLabel].filter(Boolean).join(" · ")}
+          current={editingOfficialTime.officialTime}
+          inherited={inheritedOfficialTime(editingOfficialTime).schedule}
+          inheritLabel={inheritedOfficialTime(editingOfficialTime).label}
+          hasOverride={editingOfficialTime.officialTime?.source === "employee"}
+          presets={officialTimeSettings?.presets}
+          isDarkMode={isDarkMode}
+          onClose={() => setEditingOfficialTime(null)}
+          onSave={saveOfficialTime}
+          footnote="Attendance summaries, the CSC Form 48 undertime columns and payroll (absences, Job Order days) all use this schedule."
+        />
+      ) : editingEmployee && scheduleMeta ? (
         <SalaryGradeModal
           API={API}
           employee={editingEmployee}

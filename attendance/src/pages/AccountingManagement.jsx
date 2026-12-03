@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { SOURCE_LABELS, describeOfficialTime, formatDuration } from "../utils/officialTime";
 import {
   Wallet,
   LayoutDashboard,
@@ -1278,6 +1279,18 @@ export default function AccountingManagement() {
                       <>
                         {salaryPreview.employeeLinked !== undefined && <>
                           {salaryPreview.employeeLinked === false && <p className="rounded-lg bg-rose-50 p-2 text-rose-800">Leave Tracking is not linked to this biometric ID. Check the employee account biometric ID before computing payroll.</p>}
+                          {salaryPreview.officialTime && (
+                            <div className={`rounded-lg border p-3 text-xs ${isDarkMode ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-100" : "border-emerald-200 bg-emerald-50 text-emerald-900"}`}>
+                              <p><span className="font-semibold">Official time ({SOURCE_LABELS[salaryPreview.officialTime.source]?.toLowerCase() || "default"}):</span> {salaryPreview.officialTime.label || describeOfficialTime(salaryPreview.officialTime)}</p>
+                              <p className="mt-0.5">
+                                {salaryPreview.workingDays} scheduled workday(s) in this period; rest days are not counted as absences.
+                                {Number(salaryPreview.dayEquivalent || 1) !== 1 && ` Each workday counts as ${Number(salaryPreview.dayEquivalent).toFixed(2)} standard 8-hour days.`}
+                              </p>
+                              {Number(salaryPreview.undertimeMinutes || 0) > 0 && (
+                                <p className="mt-0.5">Tardiness/undertime against official time: {formatDuration(salaryPreview.undertimeMinutes)} on record (shown for reference, not deducted automatically).</p>
+                              )}
+                            </div>
+                          )}
                           <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Approved Paid Leave Days: <strong>{Number(salaryPreview.approvedPaidLeaveDays || 0).toFixed(2)}</strong></p>
                           <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Unpaid Leave Days: <strong>{Number(salaryPreview.unpaidLeaveDays || 0).toFixed(2)}</strong></p>
                           <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Absent Days: <strong>{Number(salaryPreview.absentDays || 0).toFixed(2)}</strong></p>

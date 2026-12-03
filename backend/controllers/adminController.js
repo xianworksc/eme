@@ -9,6 +9,8 @@ import { getShiftStartMinutes } from "../utils/attendanceSummary.js";
 import SalaryProfile from "../models/SalaryProfile.js";
 import { lookupMonthlySalary, parseSalaryGrade, parseSalaryStep, getStepCount } from "../utils/salarySchedule.js";
 import { getSalaryScheduleSettings, SALARY_GRADE_CATEGORIES } from "../utils/salaryGradeService.js";
+import { isWorkDay, officialTimePayload } from "../utils/officialTime.js";
+import { getOfficialTimeConfig, resolveUserOfficialTime } from "../utils/officialTimeService.js";
 
 const ASSIGNABLE_ROLES = ["admin", "staff", "hr", "accounting"];
 const WEEKDAY_LABELS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -192,11 +194,6 @@ const addUtcDays = (date, days) => {
   const next = new Date(date.getTime());
   next.setUTCDate(next.getUTCDate() + days);
   return next;
-};
-
-const isWeekdayUtc = (date) => {
-  const day = date.getUTCDay();
-  return day >= 1 && day <= 5;
 };
 
 const sigmoid = (value) => 1 / (1 + Math.exp(-Math.max(-35, Math.min(35, value))));
@@ -857,7 +854,7 @@ export const getNextAbsenceForecast = async (req, res) => {
 
     const users = await User.findAll({
       where: userWhere,
-      attributes: ["id", "CompleteName", "email", "campus", "role", "employeeBiometricId"],
+      attributes: ["id", "CompleteName", "email", "campus", "role", "employeeBiometricId", "officialTime"],
       order: [["CompleteName", "ASC"]]
     });
 
@@ -928,6 +925,7 @@ export const getNextAbsenceForecast = async (req, res) => {
       }
     });
 
+    const officialTimeConfig = await getOfficialTimeConfig();
     const userById = new Map(users.map((user) => [Number(user.id), user]));
     const userIdByBiometric = new Map(
       users
@@ -966,6 +964,9 @@ export const getNextAbsenceForecast = async (req, res) => {
     });
 
     const forecasts = users.map((user) => {
+      // Rest days of the employee's official time are not expected workdays.
+      const officialTime = resolveUserOfficialTime(user, officialTimeConfig).schedule;
+      const isWorkdayUtc = (date) => isWorkDay(officialTime, date);
       const userId = Number(user.id);
       const attendanceSet = attendanceByUserId.get(userId) || new Set();
       const approvedLeaveDates = approvedLeaveByUserId.get(userId) || new Set();
@@ -1022,7 +1023,7 @@ export const getNextAbsenceForecast = async (req, res) => {
       let dayCounter = 0;
 
       for (let cursor = new Date(analysisStartUtc.getTime()); cursor <= yesterdayUtc; cursor = addUtcDays(cursor, 1)) {
-        if (!isWeekdayUtc(cursor)) {
+        if (!isWorkdayUtc(cursor)) {
           continue;
         }
 
@@ -1069,7 +1070,7 @@ export const getNextAbsenceForecast = async (req, res) => {
         for (let step = 1; step <= 30; step += 1) {
           const candidate = addUtcDays(todayUtc, step);
 
-          if (!isWeekdayUtc(candidate) || approvedLeaveDates.has(formatUtcDateOnly(candidate))) {
+          if (!isWorkdayUtc(candidate) || approvedLeaveDates.has(formatUtcDateOnly(candidate))) {
             continue;
           }
 
@@ -1198,12 +1199,14 @@ export const getEmployeeDirectory = async (req, res) => {
         "profilePicturePath",
         "salaryGrade",
         "salaryStep",
-        "salaryGradeUpdatedAt"
+        "salaryGradeUpdatedAt",
+        "officialTime"
       ],
       order: [["CompleteName", "ASC"]]
     });
 
     const salarySettings = await getSalaryScheduleSettings();
+    const officialTimeConfig = await getOfficialTimeConfig();
 
     const employees = rawUsers.map((user) => {
       const payload = withProfilePictureUrl(req, user);
@@ -1228,6 +1231,7 @@ export const getEmployeeDirectory = async (req, res) => {
         verified: Boolean(payload.verified),
         isBanned: Boolean(payload.isBanned),
         profilePictureUrl: payload.profilePictureUrl,
+        officialTime: officialTimePayload(resolveUserOfficialTime(payload, officialTimeConfig)),
         ...buildSalaryGradeFields(payload, salarySettings)
       };
     });

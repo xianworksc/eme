@@ -17,6 +17,7 @@ import {
   getEmployeeDirectory,
   updateUserSalaryGrade
 } from "../controllers/adminController.js";
+import { updateUserOfficialTime } from "../controllers/officialTimeController.js";
 
 const router = express.Router();
 
@@ -31,6 +32,7 @@ router.put("/users/:id/toggle-verify", adminOrHrOnly, toggleUserVerification);
 router.put("/users/:id/biometric-id", adminOrHrOnly, updateUserBiometricId);
 router.put("/users/:id/flexi-time", adminOrHrOnly, updateUserFlexiTime);
 router.put("/users/:id/salary-grade", adminOrHrOnly, updateUserSalaryGrade);
+router.put("/users/:id/official-time", adminOrHrOnly, updateUserOfficialTime);
 
 router.use(adminOnly);
 

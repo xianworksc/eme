@@ -14,6 +14,7 @@ export const buildCscForm48Groups = ({ employees, records, yearMonth }) => {
     const biometricId = String(employee.employeeBiometricId || "").trim();
     const employeeName = String(employee.employeeName || "").trim();
     const group = {
+      employeeId: Number.isFinite(employeeId) ? employeeId : null,
       employeeBiometricId: biometricId || null,
       employeeName: employeeName || (biometricId ? `ID ${biometricId}` : `ID ${employeeId}`),
       yearMonth,

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { FALLBACK_PRESETS, describeOfficialTime, evaluateWorkDay, formatDuration, isWorkDay, requiredMinutesPerDay } from "../utils/officialTime";
 import {
   Upload,
   FileDown,
@@ -425,6 +426,8 @@ export default function AttendanceRecords() {
     record.possibleTimeTheftReview?.flagged
   ).length;
 
+  const officialTime = selectedEmployee?.officialTime || FALLBACK_PRESETS.standard;
+
   const detailRows = useMemo(() => {
     if (!selectedEmployee) return [];
     const monthNumber = Number(detailMonth);
@@ -448,13 +451,26 @@ export default function AttendanceRecords() {
       if (key > todayKey) continue;
       const record = recordByDate.get(key);
       const leave = leaveForDate(key);
-      const isWeekday = date.getDay() !== 0 && date.getDay() !== 6;
-      if (!record && !leave && !isWeekday) continue;
+      // Rest days come from the employee's official time (e.g. Friday in a
+      // Mon–Thu compressed work week) and are never shown as absences.
+      const isScheduledWorkday = isWorkDay(officialTime, key);
+      if (!record && !leave && !isScheduledWorkday) continue;
       const minutes = record ? dailyAttendanceHours(record) : 0;
       let status = "Absent";
       if (leave && String(leave.status).toLowerCase() === "approved") status = "On Leave";
       else if (leave && String(leave.status).toLowerCase() === "pending" && !record) status = "Pending Review";
-      else if (record) status = minutes < 8 * 60 ? "Undertime" : minutes > 8 * 60 ? "Overtime" : "Present";
+      else if (record && !isScheduledWorkday) status = "Rest Day Work";
+      else if (record) {
+        const evaluation = evaluateWorkDay(
+          officialTime,
+          record.amTimeIn || record.timeIn || record.noonTimeIn || record.pmTimeIn,
+          record.pmTimeOut || record.timeOut || record.noonTimeOut || record.amTimeOut
+        );
+        if (!evaluation) status = "Incomplete";
+        else if (evaluation.earlyOutMinutes > 0) status = `Undertime ${formatDuration(evaluation.undertimeMinutes)}`;
+        else if (evaluation.lateMinutes > 0) status = `Late ${formatDuration(evaluation.lateMinutes)}`;
+        else status = minutes > requiredMinutesPerDay(officialTime) ? "Overtime" : "Present";
+      }
       rows.push({
         key,
         date: key,
@@ -469,7 +485,7 @@ export default function AttendanceRecords() {
     }
     const query = detailSearch.trim().toLowerCase();
     return rows.reverse().filter((row) => !query || [row.date, row.status, row.remarks, row.timeIn, row.timeOut].some((value) => String(value).toLowerCase().includes(query)));
-  }, [selectedEmployee, selectedEmployeeRecords, selectedEmployeeLeaves, detailMonth, detailYear, detailSearch]);
+  }, [selectedEmployee, selectedEmployeeRecords, selectedEmployeeLeaves, detailMonth, detailYear, detailSearch, officialTime]);
 
   const detailPageSize = 5;
   const detailPageCount = Math.max(1, Math.ceil(detailRows.length / detailPageSize));
@@ -830,7 +846,7 @@ export default function AttendanceRecords() {
                 <div className="mt-3 grid grid-cols-2 gap-3 xl:grid-cols-4">{[["Total Records",detailRows.length],["Present",detailPresentCount],["Absent",detailAbsentCount],["On Leave",detailLeaveCount]].map(([label,count])=><div key={label} className={`rounded-xl border p-4 ${isDarkMode?"border-slate-700 bg-slate-800":"border-blue-100 bg-blue-50"}`}><p className="text-sm text-slate-500">{label}</p><p className={`text-2xl font-bold ${isDarkMode?"text-white":"text-slate-900"}`}>{count}</p></div>)}</div>
                 {selectedEmployeeInsight&&<div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-slate-800"><BrainCircuit className="mr-2 inline h-4 w-4"/>AI Attendance Insight: {selectedEmployeeInsight.severity} risk ({selectedEmployeeInsight.score||0}/100) — {selectedEmployeeInsight.reason}</div>}
                 {possibleTimeTheftCount>0&&<div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">Possible time-theft indicators on {possibleTimeTheftCount} records. These are review signals, not proof of misconduct.</div>}
-                <div className="mt-4 flex flex-col gap-2 sm:flex-row"><div className={`rounded-xl border px-3 py-2 text-sm ${isDarkMode?"border-slate-700 text-slate-300":"border-slate-200 text-slate-700"}`}>{selectedEmployee.department||"Unassigned"}</div><input value={detailSearch} onChange={e=>{setDetailSearch(e.target.value);setDetailPage(1)}} placeholder="Search date or remarks..." className={`min-w-0 flex-1 rounded-xl border px-3 py-2 ${isDarkMode?"border-slate-700 bg-slate-800 text-white":"border-slate-200"}`}/><button onClick={()=>setDetailPage(1)} className="rounded-xl bg-blue-600 px-4 py-2 text-white">Filter</button><button onClick={()=>{setExportMonth(detailMonth);setExportYear(detailYear);setExportEmployeeId(String(selectedEmployee.id));setError("");setShowExportModal(true)}} className="rounded-xl border border-blue-300 px-4 py-2 text-blue-700">Export</button></div>
+                <div className="mt-4 flex flex-col gap-2 sm:flex-row"><div className={`rounded-xl border px-3 py-2 text-sm ${isDarkMode?"border-slate-700 text-slate-300":"border-slate-200 text-slate-700"}`}>{selectedEmployee.department||"Unassigned"}</div><div className={`rounded-xl border px-3 py-2 text-sm ${isDarkMode?"border-emerald-500/30 text-emerald-200":"border-emerald-200 bg-emerald-50 text-emerald-800"}`} title="Official time used for late, undertime and absences">Official time: {describeOfficialTime(officialTime)}</div><input value={detailSearch} onChange={e=>{setDetailSearch(e.target.value);setDetailPage(1)}} placeholder="Search date or remarks..." className={`min-w-0 flex-1 rounded-xl border px-3 py-2 ${isDarkMode?"border-slate-700 bg-slate-800 text-white":"border-slate-200"}`}/><button onClick={()=>setDetailPage(1)} className="rounded-xl bg-blue-600 px-4 py-2 text-white">Filter</button><button onClick={()=>{setExportMonth(detailMonth);setExportYear(detailYear);setExportEmployeeId(String(selectedEmployee.id));setError("");setShowExportModal(true)}} className="rounded-xl border border-blue-300 px-4 py-2 text-blue-700">Export</button></div>
                 <div className={`mt-3 overflow-x-auto rounded-xl border ${isDarkMode?"border-slate-700":"border-blue-100"}`}><table className="w-full min-w-[820px] text-left text-sm"><thead className="bg-blue-900 text-xs uppercase text-white"><tr>{["Date","Time In","Time Out","Total Hours","Status","Remarks","Action"].map(x=><th key={x} className="px-3 py-3">{x}</th>)}</tr></thead><tbody>
                 {pagedDetailRows.map(row=><tr key={row.key} className={`border-t ${isDarkMode?"border-slate-700 text-slate-200":"border-slate-100 text-slate-700"}`}><td className="px-3 py-3">{row.date}</td><td className="px-3 py-3">{row.timeIn}</td><td className="px-3 py-3">{row.timeOut}</td><td className="px-3 py-3">{row.record?formatAttendanceHours(row.minutes):"—"}</td><td className="px-3 py-3"><span className="rounded-full bg-blue-100 px-2 py-1 text-xs font-semibold text-blue-800">{row.status}</span></td><td className="px-3 py-3">{row.remarks}</td><td className="px-3 py-3"><button disabled={!row.record&&!row.leave} onClick={()=>setViewingAttendanceDay(row)} className="rounded-lg bg-blue-50 px-3 py-1.5 text-blue-700 disabled:opacity-40"><Eye className="inline h-3.5 w-3.5"/> View</button></td></tr>)}
                 {!pagedDetailRows.length&&<tr><td colSpan="7" className="p-6 text-center text-slate-500">No records for this month.</td></tr>}</tbody></table><div className="flex items-center justify-between border-t p-3 text-sm"><span>Showing {detailRows.length?(detailPage-1)*detailPageSize+1:0}–{Math.min(detailPage*detailPageSize,detailRows.length)} of {detailRows.length} records</span><div className="flex gap-1"><button onClick={()=>setDetailPage(p=>Math.max(1,p-1))} disabled={detailPage===1}>‹</button>{Array.from({length:detailPageCount},(_,i)=>i+1).slice(0,5).map(p=><button key={p} onClick={()=>setDetailPage(p)} className={p===detailPage?"rounded bg-blue-600 px-2 text-white":"px-2"}>{p}</button>)}<button onClick={()=>setDetailPage(p=>Math.min(detailPageCount,p+1))} disabled={detailPage===detailPageCount}>›</button></div></div></div>

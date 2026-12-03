@@ -17,6 +17,7 @@ import PageSkeleton from "./components/PageSkeleton";
 // DataTables (+ export plugins) is only loaded when the Employees page is opened.
 const EmployeeDirectory = lazy(() => import("./pages/EmployeeDirectory"));
 const SalarySchedule = lazy(() => import("./pages/SalarySchedule"));
+const OfficialTime = lazy(() => import("./pages/OfficialTime"));
 const prefersDark = () => (localStorage.getItem("theme") || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
 
 export default function App() {
@@ -70,6 +71,16 @@ export default function App() {
             <ProtectedRoute allowedRoles={["admin", "hr", "accounting"]}>
               <Suspense fallback={<PageSkeleton dark={prefersDark()} type="dashboard" />}>
                 <SalarySchedule />
+              </Suspense>
+            </ProtectedRoute>
+          )}
+        />
+        <Route
+          path="/official-time"
+          element={(
+            <ProtectedRoute allowedRoles={["admin", "hr"]}>
+              <Suspense fallback={<PageSkeleton dark={prefersDark()} type="dashboard" />}>
+                <OfficialTime />
               </Suspense>
             </ProtectedRoute>
           )}

@@ -8,14 +8,18 @@ const toDateKey = (value) => {
   return date.toISOString().slice(0, 10);
 };
 
-const countBusinessDays = (startDate, endDate) => {
+const STANDARD_WORK_DAYS = [1, 2, 3, 4, 5];
+
+// `workDays` are the weekday numbers of the employee's official time
+// (Mon–Fri by default, Mon–Thu for a compressed work week).
+const countBusinessDays = (startDate, endDate, workDays = STANDARD_WORK_DAYS) => {
   let count = 0;
   const cursor = new Date(startDate.getTime());
 
   while (cursor <= endDate) {
     const day = cursor.getUTCDay();
 
-    if (day !== 0 && day !== 6) {
+    if (workDays.includes(day)) {
       count += 1;
     }
 
@@ -25,7 +29,7 @@ const countBusinessDays = (startDate, endDate) => {
   return count;
 };
 
-export const detectAttendanceAnomaly = ({ attendanceDates = [], analysisStartUtc, analysisEndUtc }) => {
+export const detectAttendanceAnomaly = ({ attendanceDates = [], analysisStartUtc, analysisEndUtc, workDays = STANDARD_WORK_DAYS }) => {
   const start = new Date(analysisStartUtc);
   const end = new Date(analysisEndUtc);
   const validAttendanceDates = Array.isArray(attendanceDates)
@@ -62,11 +66,11 @@ export const detectAttendanceAnomaly = ({ attendanceDates = [], analysisStartUtc
   );
   const businessDates = [...uniqueDates].filter((date) => {
     const day = new Date(`${date}T00:00:00.000Z`).getUTCDay();
-    return day !== 0 && day !== 6;
+    return workDays.includes(day);
   }).sort();
   const firstObservedDate = businessDates[0] ? new Date(`${businessDates[0]}T00:00:00.000Z`) : start;
   const lastObservedDate = businessDates.at(-1) ? new Date(`${businessDates.at(-1)}T00:00:00.000Z`) : end;
-  const observedWorkDays = countBusinessDays(firstObservedDate, lastObservedDate);
+  const observedWorkDays = countBusinessDays(firstObservedDate, lastObservedDate, workDays);
   const missingWorkDays = Math.max(0, observedWorkDays - businessDates.length);
   const recentAbsenceRate = observedWorkDays ? missingWorkDays / observedWorkDays : 0;
   const baselineAbsenceRate = 0;

@@ -1,6 +1,7 @@
 import {
   Banknote,
   BarChart3,
+  CalendarClock,
   Contact,
   CalendarDays,
   FileSpreadsheet,
@@ -25,6 +26,7 @@ export const getSidebarNavigation = (roleValue) => {
     items.push(
       { label: "Employees", to: "/employees", icon: Contact },
       { label: "Salary Grades", to: "/salary-grades", icon: Banknote },
+      { label: "Official Time", to: "/official-time", icon: CalendarClock },
       { label: "Attendance Records", to: "/attendance/records", icon: FileSpreadsheet },
       { label: "Leave Tracking", to: "/leaves", icon: CalendarDays },
       { label: "Accounting", to: "/accounting", icon: Wallet },
@@ -35,6 +37,7 @@ export const getSidebarNavigation = (roleValue) => {
     items.push(
       { label: "Employees", to: "/employees", icon: Contact },
       { label: "Salary Grades", to: "/salary-grades", icon: Banknote },
+      { label: "Official Time", to: "/official-time", icon: CalendarClock },
       { label: "Attendance Records", to: "/attendance/records", icon: FileSpreadsheet },
       { label: "Leave Tracking", to: "/leaves", icon: CalendarDays },
       { label: "Manage Users", to: "/admin/users", icon: Users }

@@ -49,6 +49,12 @@ const User = sequelize.define(
     },
     // Philippine government Salary Grade (1–33) and Step (1–8) assigned by
     // HR/admin; priced from utils/salarySchedule.js for payroll.
+    // Personal official time (JSON, see utils/officialTime.js). Null means
+    // the employee follows the office schedule / system default.
+    officialTime: {
+      type: DataTypes.TEXT,
+      allowNull: true
+    },
     salaryGrade: {
       type: DataTypes.INTEGER,
       allowNull: true

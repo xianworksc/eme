@@ -12,6 +12,7 @@ import accountingRoutes from "./routes/accountingRoutes.js";
 import leaveRoutes from "./routes/leaveRoutes.js";
 import settingsRoutes from "./routes/settingsRoutes.js";
 import salaryGradeRoutes from "./routes/salaryGradeRoutes.js";
+import officialTimeRoutes from "./routes/officialTimeRoutes.js";
 import sequelize from "./config/database.js";
 
 dotenv.config();
@@ -89,6 +90,7 @@ app.use("/api/accounting", accountingRoutes);
 app.use("/api/leaves", leaveRoutes);
 app.use("/api/settings", settingsRoutes);
 app.use("/api/salary-grades", salaryGradeRoutes);
+app.use("/api/official-time", officialTimeRoutes);
 
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {
@@ -275,6 +277,7 @@ const ensureUserEmploymentColumns = async () => {
     ["employeeCategory", { type: DataTypes.ENUM("regular", "cos", "job_order"), allowNull: true }],
     ["shiftSchedule", { type: DataTypes.STRING, allowNull: true }],
     ["flexiTime", { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }],
+    ["officialTime", { type: DataTypes.TEXT, allowNull: true }],
     ["salaryGrade", { type: DataTypes.INTEGER, allowNull: true }],
     ["salaryStep", { type: DataTypes.INTEGER, allowNull: true }],
     ["salaryGradeUpdatedAt", { type: DataTypes.DATE, allowNull: true }],

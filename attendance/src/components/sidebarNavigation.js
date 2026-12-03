@@ -1,0 +1,42 @@
+import {
+  BarChart3,
+  CalendarDays,
+  FileSpreadsheet,
+  LayoutDashboard,
+  Settings,
+  UserCircle,
+  Users,
+  Wallet
+} from "lucide-react";
+
+export const getSidebarNavigation = (roleValue) => {
+  const role = String(roleValue || "staff").trim().toLowerCase();
+  const items = [
+    {
+      label: role === "admin" ? "Admin Dashboard" : "Staff Dashboard",
+      to: role === "admin" ? "/admin/dashboard" : "/staff/dashboard",
+      icon: LayoutDashboard
+    }
+  ];
+
+  if (role === "admin") {
+    items.push(
+      { label: "Attendance Records", to: "/attendance/records", icon: FileSpreadsheet },
+      { label: "Leave Tracking", to: "/leaves", icon: CalendarDays },
+      { label: "Accounting", to: "/accounting", icon: Wallet },
+      { label: "Forecasting", to: "/admin/forecasting", icon: BarChart3 },
+      { label: "Manage Users", to: "/admin/users", icon: Users }
+    );
+  } else if (role === "hr") {
+    items.push(
+      { label: "Attendance Records", to: "/attendance/records", icon: FileSpreadsheet },
+      { label: "Leave Tracking", to: "/leaves", icon: CalendarDays },
+      { label: "Manage Users", to: "/admin/users", icon: Users }
+    );
+  } else if (role === "accounting") {
+    items.push({ label: "Accounting", to: "/accounting", icon: Wallet });
+  }
+
+  items.push({ label: "Settings", to: "/settings", icon: Settings });
+  return items;
+};

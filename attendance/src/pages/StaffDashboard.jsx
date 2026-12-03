@@ -1,15 +1,15 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import { AlertTriangle, BadgeCheck, Bell, BriefcaseBusiness, Clock3, LayoutDashboard, LogOut, Menu, Moon, Settings, ShieldCheck, Sun, UserCircle, X } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { AlertTriangle, BadgeCheck, Bell, BriefcaseBusiness, Clock3, LogOut, Menu, Moon, Settings, ShieldCheck, Sun, UserCircle, X } from "lucide-react";
 import PageSkeleton from "../components/PageSkeleton";
 import SidebarBranding from "../components/SidebarBranding";
-import { getSidebarNavigation } from "../components/sidebarNavigation";
+import SidebarNav from "../components/SidebarNav";
+import { ROLE_LABELS } from "../components/sidebarNavigation";
 import { clearAuthSession, getAuthToken, getAuthUserFromToken } from "../utils/authSession";
 import { getNetworkBasedSkeletonDelay } from "../utils/networkSkeleton";
 
 export default function StaffDashboard() {
   const navigate = useNavigate();
-  const location = useLocation();
   const [isDarkMode, setIsDarkMode] = useState(() => {
     const savedTheme = localStorage.getItem("theme");
 
@@ -53,8 +53,6 @@ export default function StaffDashboard() {
   const authUser = getAuthUserFromToken();
   const email = authUser?.email || "staff@minsu.edu.ph";
   const role = String(authUser?.role || "staff").toLowerCase();
-
-  const navItems = getSidebarNavigation(role);
 
   useEffect(() => {
     localStorage.setItem("theme", isDarkMode ? "dark" : "light");
@@ -208,7 +206,7 @@ export default function StaffDashboard() {
   };
 
   return (
-    <div className={`relative min-h-screen overflow-hidden p-3 md:p-4 transition-colors duration-300 ${shellClass}`}>
+    <div className={`ui-shell ${isDarkMode ? "ui-dark" : ""} relative min-h-screen overflow-hidden p-3 md:p-4 transition-colors duration-300 ${shellClass}`}>
       <div className={`pointer-events-none absolute -left-24 top-8 h-72 w-72 rounded-full blur-3xl ${isDarkMode ? "bg-emerald-500/10" : "bg-emerald-300/20"}`}></div>
       <div className={`pointer-events-none absolute -right-24 bottom-8 h-72 w-72 rounded-full blur-3xl ${isDarkMode ? "bg-amber-500/10" : "bg-amber-300/20"}`}></div>
 
@@ -216,13 +214,13 @@ export default function StaffDashboard() {
         <div className="fixed inset-0 z-40 md:hidden">
           <div className="absolute inset-0 bg-black/50" onClick={() => setIsSidebarOpen(false)}></div>
 
-          <aside className={`absolute left-0 top-0 h-full w-80 max-w-[88vw] overflow-y-auto border-r shadow-2xl backdrop-blur-xl ${panelClass}`}>
+          <aside className={`ui-sidebar absolute left-0 top-0 h-full w-80 max-w-[88vw] overflow-y-auto border-r shadow-2xl backdrop-blur-xl ${panelClass}`}>
             <div className="flex h-full flex-col p-5">
               <div className="mb-4"><SidebarBranding dark={isDarkMode} accent="emerald" /></div>
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[0.24em] text-emerald-500">Workspace</p>
-                  <h2 className={`mt-1 text-lg font-semibold ${strongClass}`}>Staff Menu</h2>
+                  <h2 className={`mt-1 text-lg font-semibold ${strongClass}`}>{ROLE_LABELS[role] || "Staff"}</h2>
                 </div>
                 <button
                   type="button"
@@ -239,30 +237,7 @@ export default function StaffDashboard() {
                 {role.toUpperCase()}
               </div>
 
-              <nav className="mt-6 flex-1 space-y-2">
-                {navItems.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = location.pathname === item.to;
-
-                  return (
-                    <Link
-                      key={item.to}
-                      to={item.to}
-                      onClick={() => setIsSidebarOpen(false)}
-                      className={`inline-flex w-full items-center gap-2 rounded-lg border px-3 py-2 transition-colors ${
-                        isActive
-                          ? "border-emerald-600 bg-emerald-600 text-white shadow-lg shadow-emerald-600/20"
-                          : isDarkMode
-                            ? "border-transparent text-slate-100 hover:bg-slate-700"
-                            : "border-transparent text-slate-700 hover:bg-slate-100"
-                      }`}
-                    >
-                      <Icon className="w-4 h-4" />
-                      {item.label}
-                    </Link>
-                  );
-                })}
-              </nav>
+              <SidebarNav role={role} showRole={false} isDarkMode={isDarkMode} onNavigate={() => setIsSidebarOpen(false)} className="mt-6 flex-1" />
 
               <button
                 type="button"
@@ -277,41 +252,19 @@ export default function StaffDashboard() {
         </div>
       )}
 
-      <div className="relative z-10 mx-auto grid max-w-7xl grid-cols-1 gap-4 md:grid-cols-[288px_minmax(0,1fr)]">
-        <aside className={`sticky top-4 hidden h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)] self-start overflow-y-auto rounded-[1.75rem] border shadow-xl backdrop-blur-xl md:block ${panelClass}`}>
+      <div className="ui-layout relative z-10 mx-auto grid max-w-7xl grid-cols-1 gap-4 md:grid-cols-[288px_minmax(0,1fr)]">
+        <aside className={`ui-sidebar sticky top-4 hidden h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)] self-start overflow-y-auto rounded-[1.75rem] border shadow-xl backdrop-blur-xl md:block ${panelClass}`}>
           <div className="p-5">
             <div className="mb-4"><SidebarBranding dark={isDarkMode} accent="emerald" /></div>
             <p className="text-xs font-semibold uppercase tracking-[0.24em] text-emerald-500">Workspace</p>
-            <h2 className={`mt-1 text-xl font-semibold ${strongClass}`}>Staff Menu</h2>
+            <h2 className={`mt-1 text-xl font-semibold ${strongClass}`}>{ROLE_LABELS[role] || "Staff"}</h2>
             <p className={`mt-2 text-sm ${mutedClass}`}>{email}</p>
             <div className={`mt-4 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${chipClass}`}>
               <BadgeCheck className="w-3.5 h-3.5 text-emerald-500" />
               Active session
             </div>
 
-            <nav className="mt-6 space-y-2">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = location.pathname === item.to;
-
-                return (
-                  <Link
-                    key={item.to}
-                    to={item.to}
-                    className={`inline-flex w-full items-center gap-2 rounded-lg border px-3 py-2 transition-colors ${
-                      isActive
-                        ? "border-emerald-600 bg-emerald-600 text-white shadow-lg shadow-emerald-600/20"
-                        : isDarkMode
-                          ? "border-transparent text-slate-100 hover:bg-slate-700"
-                          : "border-transparent text-slate-700 hover:bg-slate-100"
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" />
-                    {item.label}
-                  </Link>
-                );
-              })}
-            </nav>
+            <SidebarNav role={role} showRole={false} isDarkMode={isDarkMode} className="mt-6" />
 
             <button
               type="button"
@@ -324,7 +277,7 @@ export default function StaffDashboard() {
           </div>
         </aside>
 
-        <main className={`overflow-hidden rounded-[1.75rem] border shadow-2xl backdrop-blur-xl ${surfaceClass}`}>
+        <main className={`ui-main overflow-hidden rounded-[1.75rem] border shadow-2xl backdrop-blur-xl ${surfaceClass}`}>
           <div className={`relative flex items-center justify-between border-b px-5 py-4 md:px-6 ${isDarkMode ? "border-slate-700 bg-slate-900/50" : "border-slate-200 bg-white/60"}`}>
             <div className="flex items-center gap-3">
               <button

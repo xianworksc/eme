@@ -4,7 +4,7 @@ import { Op, fn, col, where } from "sequelize";
 import AttendanceRecord from "../models/AttendanceRecord.js";
 import StaffNotification from "../models/StaffNotification.js";
 import User from "../models/User.js";
-import { buildAttendanceSummary, FLEXI_TIME_GRACE_MINUTES } from "../utils/attendanceSummary.js";
+import { buildAttendanceSummary } from "../utils/attendanceSummary.js";
 import { resolveEmployeeMatch } from "../utils/employeeIdentity.js";
 import { detectAttendanceAnomaly } from "../utils/anomalyDetection.js";
 import { buildAbsenceAlertMessage, hasExceededAbsenceLimit } from "../utils/absenceAlert.js";
@@ -14,6 +14,16 @@ import { detectRepeatedLatePattern } from "../utils/repeatedLatePattern.js";
 import { detectSharedPunchPatterns } from "../utils/fakeAttendanceReview.js";
 import { detectSuddenScheduleInconsistencies } from "../utils/scheduleInconsistency.js";
 import { buildPossibleTimeTheftReview } from "../utils/possibleTimeTheftReview.js";
+import {
+  countWorkDays,
+  describeOfficialTime,
+  evaluateAttendanceRecord,
+  evaluateWorkDay,
+  formatClock12,
+  isWorkDay,
+  officialTimePayload
+} from "../utils/officialTime.js";
+import { getOfficialTimeConfig, resolveUserOfficialTime } from "../utils/officialTimeService.js";
 
 const REQUIRED_HEADERS = {
   employeeBiometricId: ["employee_id", "employeeid", "biometric_id", "biometricid", "id", "enroll_id", "enrollid"],
@@ -487,7 +497,7 @@ const getMonthLabel = (yearMonth) => {
   return `${MONTH_LABELS[monthIndex]} ${year || ""}`.trim();
 };
 
-const buildDayRows = (records, yearMonth) => {
+const buildDayRows = (records, yearMonth, officialTime = null) => {
   const [year, month] = String(yearMonth).split("-").map((value) => Number(value));
   const daysInMonth = new Date(year, month, 0).getDate();
 
@@ -601,11 +611,51 @@ const buildDayRows = (records, yearMonth) => {
     }
   });
 
+  if (officialTime) {
+    rows.forEach((row) => {
+      if (row.day > daysInMonth) return;
+      const dateKey = `${year}-${String(month).padStart(2, "0")}-${String(row.day).padStart(2, "0")}`;
+      if (!isWorkDay(officialTime, dateKey)) return;
+      const arrival = row.__mins.amArrival ?? row.__mins.pmArrival;
+      const departure = row.__mins.pmDeparture ?? row.__mins.amDeparture;
+      const evaluation = evaluateWorkDay(officialTime, { arrival, departure });
+      if (!evaluation || evaluation.undertimeMinutes <= 0) return;
+      row.undertimeTotal = evaluation.undertimeMinutes;
+      row.undertimeHours = String(Math.floor(evaluation.undertimeMinutes / 60));
+      row.undertimeMinutes = String(evaluation.undertimeMinutes % 60);
+    });
+  }
+
   rows.forEach((row) => {
     delete row.__mins;
   });
 
   return rows;
+};
+
+/** Text for the "Official hours for arrival and departure" lines of Form 48. */
+const describeFormOfficialHours = (officialTime) => {
+  if (!officialTime) return { regular: "", saturday: "" };
+  const { timeIn, timeOut, breakStart, breakEnd, flexibleUntil, workDays } = officialTime;
+  // Form 48 convention: compact clock times without AM/PM, e.g. 7:00-12:00, 1:00-6:00.
+  const compact = (value) => formatClock12(value).replace(/\s?[AP]M$/, "");
+  const days = describeOfficialTime(officialTime).split(",")[0];
+  let hours;
+  if (flexibleUntil) hours = `in ${compact(timeIn)}-${compact(flexibleUntil)}`;
+  else if (breakStart && breakEnd) hours = `${compact(timeIn)}-${compact(breakStart)}, ${compact(breakEnd)}-${compact(timeOut)}`;
+  else hours = `${compact(timeIn)}-${compact(timeOut)}`;
+  return {
+    regular: `${days} ${hours}`,
+    saturday: workDays.includes(6) ? hours : "Rest day"
+  };
+};
+
+/** Writes one line of text, shrinking the font until it fits `width`. */
+const drawFittedText = (doc, text, x, y, width, { maxSize = 6, minSize = 3.5 } = {}) => {
+  let size = maxSize;
+  doc.font("Helvetica");
+  while (size > minSize && doc.fontSize(size).widthOfString(text) > width) size -= 0.25;
+  doc.fontSize(size).text(text, x, y + (maxSize - size), { width, align: "center", lineBreak: false, height: maxSize + 1, ellipsis: true });
 };
 
 const drawTextInCell = (doc, text, x, y, width, height, options = {}) => {
@@ -622,7 +672,8 @@ const drawCscForm48 = (doc, {
   employeeName,
   employeeBiometricId,
   monthLabel,
-  rows
+  rows,
+  officialHours = { regular: "", saturday: "" }
 }) => {
   const name = employeeName || `ID ${employeeBiometricId}`;
   const left = x;
@@ -656,6 +707,10 @@ const drawCscForm48 = (doc, {
   doc.text("Saturdays", left + width - 118, nameTop + 58, { width: 60, align: "left" });
   doc.moveTo(left + width - 58, nameTop + 56).lineTo(right, nameTop + 56).stroke();
   doc.moveTo(left + width - 58, nameTop + 64).lineTo(right, nameTop + 64).stroke();
+  if (officialHours.regular) {
+    drawFittedText(doc, officialHours.regular, left + width - 58, nameTop + 49, 58);
+    drawFittedText(doc, officialHours.saturday, left + width - 58, nameTop + 57, 58);
+  }
 
   const tableTop = nameTop + 74;
   const colWidths = [24, 33, 33, 33, 33, 30, 30];
@@ -717,11 +772,18 @@ const drawCscForm48 = (doc, {
     rowY += rowHeight;
   });
 
+  const totalUndertime = rows.reduce((sum, row) => sum + (row.undertimeTotal || 0), 0);
   let totalX = left;
   colWidths.forEach((columnWidth, columnIndex) => {
     doc.rect(totalX, rowY, columnWidth, rowHeight).stroke();
     if (columnIndex === 1) {
       drawTextInCell(doc, "Total", totalX, rowY, colWidths[1] + colWidths[2] + colWidths[3] + colWidths[4], rowHeight, { size: 8, align: "right" });
+    }
+    if (columnIndex === 5 && totalUndertime > 0) {
+      drawTextInCell(doc, String(Math.floor(totalUndertime / 60)), totalX, rowY, columnWidth, rowHeight, { size: 7, bold: true });
+    }
+    if (columnIndex === 6 && totalUndertime > 0) {
+      drawTextInCell(doc, String(totalUndertime % 60), totalX, rowY, columnWidth, rowHeight, { size: 7, bold: true });
     }
     totalX += columnWidth;
   });
@@ -1105,37 +1167,6 @@ export const uploadAttendanceRecords = async (req, res) => {
   }
 };
 
-const LATE_THRESHOLD_MINUTES = 7 * 60 + 30;
-
-const countBusinessDaysInRange = (startDate, endDate) => {
-  if (!(startDate instanceof Date) || Number.isNaN(startDate.getTime())) {
-    return 0;
-  }
-
-  if (!(endDate instanceof Date) || Number.isNaN(endDate.getTime())) {
-    return 0;
-  }
-
-  if (endDate < startDate) {
-    return 0;
-  }
-
-  let count = 0;
-  const cursor = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
-
-  while (cursor <= endDate) {
-    const day = cursor.getDay();
-
-    if (day !== 0 && day !== 6) {
-      count += 1;
-    }
-
-    cursor.setDate(cursor.getDate() + 1);
-  }
-
-  return count;
-};
-
 const toPercent = (value, total) => {
   if (!Number.isFinite(value) || !Number.isFinite(total) || total <= 0) {
     return 0;
@@ -1151,19 +1182,6 @@ const toLocalDateString = (date) => {
   return `${year}-${month}-${day}`;
 };
 
-const isLateRecord = (record) => {
-  const remarks = String(record?.remarks || "").trim().toLowerCase();
-
-  if (remarks.includes("late")) {
-    return true;
-  }
-
-  const candidateTime = record?.amTimeIn || record?.timeIn || record?.noonTimeIn || record?.pmTimeIn || null;
-  const minutes = toTimeMinutes(candidateTime);
-
-  return minutes !== null && minutes > LATE_THRESHOLD_MINUTES;
-};
-
 export const getMyAttendanceSummary = async (req, res) => {
   try {
     const requesterId = Number(req.user?.id);
@@ -1173,12 +1191,15 @@ export const getMyAttendanceSummary = async (req, res) => {
     }
 
     const user = await User.findByPk(requesterId, {
-      attributes: ["id", "CompleteName", "employeeBiometricId", "role", "shiftSchedule", "flexiTime"]
+      attributes: ["id", "CompleteName", "employeeBiometricId", "role", "shiftSchedule", "flexiTime", "campus", "officialTime"]
     });
 
     if (!user) {
       return res.status(404).json({ message: "User account not found." });
     }
+
+    const officialTimeResolved = resolveUserOfficialTime(user, await getOfficialTimeConfig());
+    const officialTime = officialTimeResolved.schedule;
 
     const now = new Date();
     const monthRaw = Array.isArray(req.query.month) ? req.query.month[0] : req.query.month;
@@ -1222,10 +1243,15 @@ export const getMyAttendanceSummary = async (req, res) => {
           }
         ]
       },
-      attributes: ["attendanceDate", "remarks", "amTimeIn", "timeIn", "noonTimeIn", "pmTimeIn"]
+      attributes: [
+        "attendanceDate", "remarks", "amTimeIn", "timeIn", "noonTimeIn", "pmTimeIn",
+        "amTimeOut", "noonTimeOut", "pmTimeOut", "timeOut"
+      ]
     });
 
-    const workDays = countBusinessDaysInRange(monthStart, rangeEnd);
+    // Expected workdays follow the employee's official time, so rest days of a
+    // compressed work week (e.g. Fridays) are never counted as absences.
+    const workDays = countWorkDays(officialTime, toLocalDateString(monthStart), toLocalDateString(rangeEnd));
     const summaryCounts = buildAttendanceSummary({
       userCreatedAt: records.length === 0 ? rangeEnd : null,
       records,
@@ -1233,7 +1259,8 @@ export const getMyAttendanceSummary = async (req, res) => {
       rangeEnd,
       workDays,
       flexiTime: user.flexiTime,
-      shiftSchedule: user.shiftSchedule
+      shiftSchedule: user.shiftSchedule,
+      officialTime
     });
     const repeatedLatePattern = detectRepeatedLatePattern({ lateDays: summaryCounts.lateDays });
 
@@ -1264,7 +1291,8 @@ export const getMyAttendanceSummary = async (req, res) => {
       const anomaly = detectAttendanceAnomaly({
         attendanceDates: analysisRecords.map((record) => record.attendanceDate),
         analysisStartUtc,
-        analysisEndUtc
+        analysisEndUtc,
+        workDays: officialTime.workDays
       });
 
       if (anomaly.isAnomalous) {
@@ -1336,14 +1364,17 @@ export const getMyAttendanceSummary = async (req, res) => {
         monthLabel: monthStart.toLocaleString("en-US", { month: "long", year: "numeric" }),
         flexiTime: Boolean(user.flexiTime),
         shiftSchedule: user.shiftSchedule || "",
-        lateGraceMinutes: FLEXI_TIME_GRACE_MINUTES,
+        lateGraceMinutes: officialTime.graceMinutes,
+        officialTime: officialTimePayload(officialTimeResolved),
         expectedWorkDays: workDays,
         presentDays: summaryCounts.presentDays,
+        undertimeMinutes: summaryCounts.undertimeMinutes || 0,
+        undertimeDays: summaryCounts.undertimeDays || 0,
         onTimeDays: summaryCounts.onTimeDays,
         lateDays: summaryCounts.lateDays,
         repeatedLatePattern,
         absentDays: summaryCounts.absentDays,
-        presentPercent: toPercent(summaryCounts.presentDays, workDays),
+        presentPercent: toPercent(summaryCounts.onTimeDays + summaryCounts.lateDays, workDays),
         onTimePercent: toPercent(summaryCounts.onTimeDays, workDays),
         latePercent: toPercent(summaryCounts.lateDays, workDays),
         absentPercent: toPercent(summaryCounts.absentDays, workDays)
@@ -1550,12 +1581,16 @@ export const getAttendanceByEmployee = async (req, res) => {
     }
 
     const user = await User.findByPk(userId, {
-      attributes: ["id", "CompleteName", "email", "role", "employeeBiometricId", "campus", "shiftSchedule", "flexiTime"]
+      attributes: ["id", "CompleteName", "email", "role", "employeeBiometricId", "campus", "shiftSchedule", "flexiTime", "officialTime"]
     });
 
     if (!user) {
       return res.status(404).json({ message: "Employee not found." });
     }
+
+    const officialTimeResolved = resolveUserOfficialTime(user, await getOfficialTimeConfig());
+    const officialTime = officialTimeResolved.schedule;
+    const usesFlexibleArrival = Boolean(user.flexiTime || officialTime.flexibleUntil);
 
     if (requesterScope.isHr) {
       const employeeCampus = String(user.campus || "").trim().toLowerCase();
@@ -1659,7 +1694,7 @@ export const getAttendanceByEmployee = async (req, res) => {
       const plainRecord = record.toJSON();
       const timeInCheck = detectSuspiciousTimeIn({
         timeIn: plainRecord.amTimeIn || plainRecord.timeIn,
-        shiftSchedule: user.shiftSchedule
+        shiftSchedule: formatClock12(officialTime.timeIn)
       });
       const suddenScheduleInconsistency = scheduleInconsistencies.get(Number(plainRecord.id)) || {
         detected: false,
@@ -1683,8 +1718,9 @@ export const getAttendanceByEmployee = async (req, res) => {
           suspiciousTimeIn: timeInCheck,
           suddenScheduleInconsistency,
           fakeAttendanceReview,
-          flexiTime: user.flexiTime
-        })
+          flexiTime: usesFlexibleArrival
+        }),
+        officialTimeCheck: evaluateAttendanceRecord(officialTime, plainRecord)
       };
     });
 
@@ -1702,10 +1738,11 @@ export const getAttendanceByEmployee = async (req, res) => {
         role: user.role,
         employeeBiometricId: user.employeeBiometricId,
         shiftSchedule: user.shiftSchedule,
-        flexiTime: Boolean(user.flexiTime)
+        flexiTime: usesFlexibleArrival,
+        officialTime: officialTimePayload(officialTimeResolved)
       },
       records: recordsWithTimeInChecks,
-      aiInsight: detectAttendanceAnomaly({ attendanceDates, analysisStartUtc, analysisEndUtc })
+      aiInsight: detectAttendanceAnomaly({ attendanceDates, analysisStartUtc, analysisEndUtc, workDays: officialTime.workDays })
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1753,9 +1790,13 @@ export const exportCscForm48 = async (req, res) => {
 
     const users = await User.findAll({
       where: usersWhere,
-      attributes: ["id", "employeeBiometricId", "CompleteName"],
+      attributes: ["id", "employeeBiometricId", "CompleteName", "campus", "officialTime"],
       order: [["CompleteName", "ASC"]]
     });
+    const officialTimeConfig = await getOfficialTimeConfig();
+    const officialTimeByUserId = new Map(
+      users.map((user) => [Number(user.id), resolveUserOfficialTime(user, officialTimeConfig).schedule])
+    );
 
     const excludedEmployeeNames = new Set([
       "xian ca",
@@ -1872,7 +1913,8 @@ export const exportCscForm48 = async (req, res) => {
       const formY = doc.page.margins.top;
 
       if (leftGroup) {
-        const leftRows = buildDayRows(leftGroup.records, leftGroup.yearMonth);
+        const leftOfficialTime = officialTimeByUserId.get(Number(leftGroup.employeeId)) || officialTimeConfig.default;
+        const leftRows = buildDayRows(leftGroup.records, leftGroup.yearMonth, leftOfficialTime);
         const leftMonthLabel = getMonthLabel(leftGroup.yearMonth);
 
         drawCscForm48(doc, {
@@ -1882,12 +1924,14 @@ export const exportCscForm48 = async (req, res) => {
           employeeName: leftGroup.employeeName,
           employeeBiometricId: leftGroup.employeeBiometricId,
           monthLabel: leftMonthLabel,
-          rows: leftRows
+          rows: leftRows,
+          officialHours: describeFormOfficialHours(leftOfficialTime)
         });
       }
 
       if (rightGroup) {
-        const rightRows = buildDayRows(rightGroup.records, rightGroup.yearMonth);
+        const rightOfficialTime = officialTimeByUserId.get(Number(rightGroup.employeeId)) || officialTimeConfig.default;
+        const rightRows = buildDayRows(rightGroup.records, rightGroup.yearMonth, rightOfficialTime);
         const rightMonthLabel = getMonthLabel(rightGroup.yearMonth);
 
         drawCscForm48(doc, {
@@ -1897,7 +1941,8 @@ export const exportCscForm48 = async (req, res) => {
           employeeName: rightGroup.employeeName,
           employeeBiometricId: rightGroup.employeeBiometricId,
           monthLabel: rightMonthLabel,
-          rows: rightRows
+          rows: rightRows,
+          officialHours: describeFormOfficialHours(rightOfficialTime)
         });
       }
     }

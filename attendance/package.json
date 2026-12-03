@@ -10,6 +10,13 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource/source-sans-3": "^5.3.1",
+    "datatables.net-buttons-dt": "^4.1.4",
+    "datatables.net-dt": "^3.1.6",
+    "datatables.net-react": "^2.0.1",
+    "datatables.net-responsive-dt": "^4.1.1",
+    "datatables.net-rowgroup-dt": "^2.1.1",
+    "jszip": "^3.10.2",
     "lucide-react": "^0.577.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

@@ -1,3 +1,5 @@
+import { DEFAULT_OFFICIAL_TIME, isWorkDay } from "./officialTime.js";
+
 const dateKey = (date) => `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}`;
 const dateFraction = (leave, date) => {
   const key = dateKey(date);
@@ -12,7 +14,12 @@ const dateFraction = (leave, date) => {
   return 1;
 };
 
-export const calculatePayrollLeaveDays = ({ payPeriodStart, payPeriodEnd, attendanceDates = [], leaves = [] }) => {
+/**
+ * `officialTime` is the employee's schedule (utils/officialTime.js). Only its
+ * workdays are payable/absent days, so the rest day of a compressed work week
+ * is never deducted.
+ */
+export const calculatePayrollLeaveDays = ({ payPeriodStart, payPeriodEnd, attendanceDates = [], leaves = [], officialTime = DEFAULT_OFFICIAL_TIME }) => {
   const start = new Date(`${payPeriodStart}T00:00:00.000Z`);
   const end = new Date(`${payPeriodEnd}T00:00:00.000Z`);
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) {
@@ -31,9 +38,9 @@ export const calculatePayrollLeaveDays = ({ payPeriodStart, payPeriodEnd, attend
   let unpaidLeaveOnPresentDates = 0;
 
   for (let cursor = new Date(start); cursor <= end; cursor.setUTCDate(cursor.getUTCDate() + 1)) {
-    // The municipality's workweek is Monday through Thursday; Friday is a
-    // scheduled non-workday and must not count as an absence or leave day.
-    if ([0, 5, 6].includes(cursor.getUTCDay())) continue;
+    // Rest days in the employee's official time (weekends, or Friday in a
+    // Mon–Thu compressed work week) are not absences or leave days.
+    if (!isWorkDay(officialTime, cursor)) continue;
     workingDays += 1;
     const key = dateKey(cursor);
     const worked = present.has(key);

@@ -10,6 +10,11 @@ import adminRoutes from "./routes/adminRoutes.js";
 import attendanceRoutes from "./routes/attendanceRoutes.js";
 import accountingRoutes from "./routes/accountingRoutes.js";
 import leaveRoutes from "./routes/leaveRoutes.js";
+import settingsRoutes from "./routes/settingsRoutes.js";
+import salaryGradeRoutes from "./routes/salaryGradeRoutes.js";
+import officialTimeRoutes from "./routes/officialTimeRoutes.js";
+import deductionSettingsRoutes from "./routes/deductionSettingsRoutes.js";
+import analyticsRoutes from "./routes/analyticsRoutes.js";
 import sequelize from "./config/database.js";
 
 dotenv.config();
@@ -85,6 +90,11 @@ app.use("/api/admin", adminRoutes);
 app.use("/api/attendance", attendanceRoutes);
 app.use("/api/accounting", accountingRoutes);
 app.use("/api/leaves", leaveRoutes);
+app.use("/api/settings", settingsRoutes);
+app.use("/api/salary-grades", salaryGradeRoutes);
+app.use("/api/official-time", officialTimeRoutes);
+app.use("/api/deduction-settings", deductionSettingsRoutes);
+app.use("/api/analytics", analyticsRoutes);
 
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {
@@ -203,6 +213,12 @@ const ensureSalaryRecordColumns = async () => {
         allowNull: false,
         defaultValue: true
       }
+    },
+    { name: "deductionOptions", definition: { type: DataTypes.TEXT, allowNull: true } },
+    { name: "deductionBreakdown", definition: { type: DataTypes.TEXT, allowNull: true } },
+    {
+      name: "employerContribution",
+      definition: { type: DataTypes.DECIMAL(12, 2), allowNull: false, defaultValue: 0 }
     }
   ];
 
@@ -249,7 +265,8 @@ const ensureSalaryProfileColumns = async () => {
         allowNull: false,
         defaultValue: true
       }
-    }
+    },
+    { name: "deductionOptions", definition: { type: DataTypes.TEXT, allowNull: true } }
   ];
 
   for (const column of missingColumns) {
@@ -270,7 +287,12 @@ const ensureUserEmploymentColumns = async () => {
     ["position", { type: DataTypes.STRING, allowNull: true }],
     ["employeeCategory", { type: DataTypes.ENUM("regular", "cos", "job_order"), allowNull: true }],
     ["shiftSchedule", { type: DataTypes.STRING, allowNull: true }],
-    ["flexiTime", { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }]
+    ["flexiTime", { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }],
+    ["officialTime", { type: DataTypes.TEXT, allowNull: true }],
+    ["salaryGrade", { type: DataTypes.INTEGER, allowNull: true }],
+    ["salaryStep", { type: DataTypes.INTEGER, allowNull: true }],
+    ["salaryGradeUpdatedAt", { type: DataTypes.DATE, allowNull: true }],
+    ["salaryGradeUpdatedBy", { type: DataTypes.INTEGER, allowNull: true }]
   ];
 
   for (const [name, definition] of employmentColumns) {

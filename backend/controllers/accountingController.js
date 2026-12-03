@@ -6,6 +6,17 @@ import AttendanceRecord from "../models/AttendanceRecord.js";
 import LeaveRecord from "../models/LeaveRecord.js";
 import User from "../models/User.js";
 import { calculatePayrollLeaveDays } from "../utils/payrollLeaveRules.js";
+import { evaluateAttendanceRecord, isWorkDay, officialTimePayload, requiredMinutesPerDay } from "../utils/officialTime.js";
+import { getOfficialTimeConfig, resolveUserOfficialTime } from "../utils/officialTimeService.js";
+import { lookupMonthlySalary } from "../utils/salarySchedule.js";
+import { computeGovernmentDeductions, normalizeDeductionOptions, payPeriodMonthFraction } from "../utils/governmentDeductions.js";
+import { getDeductionSettings } from "../utils/deductionSettingsService.js";
+import {
+  applyAssignedSalary,
+  describeAssignedSalary,
+  getSalaryScheduleSettings,
+  resolveAssignedSalary
+} from "../utils/salaryGradeService.js";
 
 const VALID_CAMPUSES = [
   "tourism",
@@ -56,55 +67,14 @@ const parseCount = (value) => {
   return Math.max(0, Math.floor(parsed));
 };
 
+// Free-text grades are upper-cased ("sg-11" -> "SG-11"); the canonical
+// "SG-11 Step 2" label produced by the salary schedule is kept as-is.
+const normalizeSalaryGradeLabel = (value) => {
+  const text = String(value ?? "").trim();
+  return /^SG-\d{1,2} Step \d$/.test(text) ? text : text.toUpperCase();
+};
+
 const roundMoney = (value) => Number((Number(value || 0)).toFixed(2));
-
-const computeSssEmployeeShare = (grossSalary) => {
-  const gross = Math.max(0, Number(grossSalary || 0));
-  const employeeShare = gross * 0.045;
-  return roundMoney(Math.min(1350, Math.max(180, employeeShare)));
-};
-
-const computeGsisEmployeeShare = (grossSalary) => {
-  const gross = Math.max(0, Number(grossSalary || 0));
-  return roundMoney(gross * 0.09);
-};
-
-const computePhilhealthEmployeeShare = (grossSalary) => {
-  const gross = Math.max(0, Number(grossSalary || 0));
-  const contributionBase = Math.min(100000, Math.max(10000, gross));
-  return roundMoney(contributionBase * 0.025);
-};
-
-const computePagibigEmployeeShare = (grossSalary) => {
-  const gross = Math.max(0, Number(grossSalary || 0));
-  return roundMoney(Math.min(200, gross * 0.02));
-};
-
-const computeMonthlyWithholdingTax = (taxableIncome) => {
-  const taxable = Math.max(0, Number(taxableIncome || 0));
-
-  if (taxable <= 20833) {
-    return 0;
-  }
-
-  if (taxable <= 33333) {
-    return roundMoney((taxable - 20833) * 0.15);
-  }
-
-  if (taxable <= 66667) {
-    return roundMoney(1875 + (taxable - 33333) * 0.2);
-  }
-
-  if (taxable <= 166667) {
-    return roundMoney(8541.8 + (taxable - 66667) * 0.25);
-  }
-
-  if (taxable <= 666667) {
-    return roundMoney(33541.8 + (taxable - 166667) * 0.3);
-  }
-
-  return roundMoney(183541.8 + (taxable - 666667) * 0.35);
-};
 
 const buildMonthRange = (monthRaw, yearRaw) => {
   const month = Number(monthRaw);
@@ -166,7 +136,7 @@ const resolveCampusForWrite = (scope, bodyCampus) => {
   return campus;
 };
 
-const computeAttendanceCounts = async ({ employeeBiometricId, payPeriodStart, payPeriodEnd }) => {
+const computeAttendanceCounts = async ({ employeeBiometricId, payPeriodStart, payPeriodEnd, officialTime }) => {
   if (!employeeBiometricId || !payPeriodStart || !payPeriodEnd) {
     return {
       workingDays: 0,
@@ -200,40 +170,61 @@ const computeAttendanceCounts = async ({ employeeBiometricId, payPeriodStart, pa
         [Op.lte]: payPeriodEnd
       }
     },
-    attributes: ["attendanceDate"]
+    attributes: [
+      "attendanceDate", "amTimeIn", "amTimeOut", "noonTimeOut", "noonTimeIn",
+      "pmTimeIn", "pmTimeOut", "timeIn", "timeOut"
+    ]
   });
 
-  const presentDates = new Set(records.map((record) => String(record.attendanceDate).slice(0, 10)));
+  // Only punches on the employee's official workdays count toward payroll;
+  // work on a rest day does not offset an absence on a workday.
+  const workDayRecords = records.filter((record) => isWorkDay(officialTime, String(record.attendanceDate).slice(0, 10)));
+  const presentDates = new Set(workDayRecords.map((record) => String(record.attendanceDate).slice(0, 10)));
   const presentDays = presentDates.size;
 
   let workingDays = 0;
 
   for (let cursor = new Date(startDate); cursor <= endDate; cursor = new Date(cursor.getTime() + 24 * 3600 * 1000)) {
-    const day = cursor.getUTCDay();
-
-    // Fridays are non-workdays for this payroll schedule, along with weekends.
-    if (![0, 5, 6].includes(day)) {
+    if (isWorkDay(officialTime, cursor)) {
       workingDays += 1;
     }
   }
 
   const absentDays = Math.max(0, workingDays - presentDays);
 
+  // Tardiness/undertime against the official time, worst record per day.
+  const undertimeByDate = new Map();
+  let lateCount = 0;
+  workDayRecords.forEach((record) => {
+    const key = String(record.attendanceDate).slice(0, 10);
+    const evaluation = evaluateAttendanceRecord(officialTime, record.toJSON ? record.toJSON() : record);
+    if (evaluation.late && !undertimeByDate.has(key)) lateCount += 1;
+    undertimeByDate.set(key, Math.max(undertimeByDate.get(key) || 0, evaluation.undertimeMinutes));
+  });
+  const undertimeMinutes = [...undertimeByDate.values()].reduce((sum, value) => sum + value, 0);
+
   return {
     workingDays,
     presentDays,
     absentDays,
     holidayDays: 0,
+    lateDays: lateCount,
+    undertimeMinutes,
     attendanceDates: [...presentDates],
     attendanceRecordCount: records.length
   };
 };
 
 const resolvePayrollAttendance = async ({ employeeBiometricId, payPeriodStart, payPeriodEnd }) => {
-  const attendance = await computeAttendanceCounts({ employeeBiometricId, payPeriodStart, payPeriodEnd });
   const employee = employeeBiometricId
-    ? await User.findOne({ where: { employeeBiometricId }, attributes: ["id"] })
+    ? await User.findOne({ where: { employeeBiometricId }, attributes: ["id", "campus", "officialTime"] })
     : null;
+  const officialTimeConfig = await getOfficialTimeConfig();
+  const officialTimeResolved = employee
+    ? resolveUserOfficialTime(employee, officialTimeConfig)
+    : { schedule: officialTimeConfig.default, source: "default" };
+  const officialTime = officialTimeResolved.schedule;
+  const attendance = await computeAttendanceCounts({ employeeBiometricId, payPeriodStart, payPeriodEnd, officialTime });
   const leaves = employee && payPeriodStart && payPeriodEnd
     ? await LeaveRecord.findAll({
       where: {
@@ -249,7 +240,8 @@ const resolvePayrollAttendance = async ({ employeeBiometricId, payPeriodStart, p
     payPeriodStart,
     payPeriodEnd,
     attendanceDates: attendance.attendanceDates,
-    leaves
+    leaves,
+    officialTime
   });
   // If no attendance upload exists for this employee and pay period, missing
   // dates cannot safely be distinguished from an unuploaded file. Keep them
@@ -275,6 +267,12 @@ const resolvePayrollAttendance = async ({ employeeBiometricId, payPeriodStart, p
     pendingLeaveDays: leavePayroll.pendingLeaveDays,
     unresolvedAttendanceDays: leavePayroll.unresolvedAttendanceDays,
     payablePresentDays: leavePayroll.payablePresentDays,
+    lateDays: attendance.lateDays,
+    undertimeMinutes: attendance.undertimeMinutes,
+    // A workday of the official time expressed in standard 8-hour days, e.g.
+    // 1.25 for a 10-hour compressed-work-week day.
+    dayEquivalent: Number((requiredMinutesPerDay(officialTime) / 480).toFixed(4)) || 1,
+    officialTime: officialTimePayload(officialTimeResolved),
     payrollLeaveApplied: true
   };
   return {
@@ -282,6 +280,9 @@ const resolvePayrollAttendance = async ({ employeeBiometricId, payPeriodStart, p
     attendance: { ...attendance, ...payrollData },
     leavePayroll: {
       ...leavePayroll,
+      officialTime: payrollData.officialTime,
+      lateDays: payrollData.lateDays,
+      undertimeMinutes: payrollData.undertimeMinutes,
       employeeLinked: Boolean(employee),
       leaveEntries: leaves.map((leave) => ({
         leaveType: leave.leaveType,
@@ -304,9 +305,23 @@ const payrollFinalizationIssue = (resolution) => {
   return "";
 };
 
-const computeSalaryBreakdown = (payload, fallback = {}) => {
+/**
+ * Replaces the salary grade/amount in a payroll payload with the Salary Grade
+ * and Step that HR/admin assigned to the employee, priced from the schedule in
+ * effect at the start of the pay period.
+ */
+const withAssignedSalary = async (payload, date) => {
+  const assigned = await resolveAssignedSalary({
+    employeeBiometricId: payload?.employeeBiometricId,
+    date: date || payload?.payPeriodStart
+  });
+  const { payload: nextPayload, applied } = applyAssignedSalary(payload, assigned);
+  return { payload: nextPayload, salaryGradeInfo: describeAssignedSalary(assigned, applied) };
+};
+
+const computeSalaryBreakdown = (payload, fallback = {}, deductionSettings = null) => {
   const employeeCategory = String(payload?.employeeCategory ?? fallback.employeeCategory ?? "regular").trim().toLowerCase();
-  const salaryGrade = String(payload?.salaryGrade ?? fallback.salaryGrade ?? "").trim().toUpperCase();
+  const salaryGrade = normalizeSalaryGradeLabel(payload?.salaryGrade ?? fallback.salaryGrade);
   const salaryGradeAmount = Math.max(0, parseNumber(payload?.salaryGradeAmount ?? fallback.salaryGradeAmount) || 0);
   const workingDays = parseCount(payload?.workingDays ?? fallback.workingDays);
   const presentDays = parseCount(payload?.presentDays ?? fallback.presentDays);
@@ -320,6 +335,8 @@ const computeSalaryBreakdown = (payload, fallback = {}) => {
   const unresolvedAttendanceDays = Math.max(0, Number(payload?.unresolvedAttendanceDays ?? fallback.unresolvedAttendanceDays ?? 0) || 0);
   const payablePresentDays = Math.max(0, Number(payload?.payablePresentDays ?? fallback.payablePresentDays ?? presentDays) || 0);
   const dailyRate = Math.max(0, parseNumber(payload?.dailyRate ?? fallback.dailyRate) || 0);
+  const rawDayEquivalent = Number(payload?.dayEquivalent ?? fallback.dayEquivalent ?? 1);
+  const dayEquivalent = Number.isFinite(rawDayEquivalent) && rawDayEquivalent > 0 ? Math.min(2, rawDayEquivalent) : 1;
   const allowance = Math.max(0, parseNumber(payload?.allowance ?? fallback.allowance) || 0);
   const overtimeHours = Math.max(0, parseNumber(payload?.overtimeHours ?? fallback.overtimeHours) || 0);
   const overtimeRate = Math.max(0, parseNumber(payload?.overtimeRate ?? fallback.overtimeRate) || 0);
@@ -347,8 +364,10 @@ const computeSalaryBreakdown = (payload, fallback = {}) => {
       return { error: "Regular employee requires salary grade amount greater than 0." };
     }
 
+    // Monthly ÷ 22 is the value of a standard 8-hour day; a longer
+    // compressed-work-week day is worth proportionally more.
     const unpaidLeaveDeduction = payrollLeaveApplied
-      ? (salaryGradeAmount / 22) * (unpaidLeaveDays + inferredAbsentDays)
+      ? (salaryGradeAmount / 22) * dayEquivalent * (unpaidLeaveDays + inferredAbsentDays)
       : 0;
     basicSalary = Number(Math.max(0, salaryGradeAmount - unpaidLeaveDeduction).toFixed(2));
   }
@@ -373,25 +392,45 @@ const computeSalaryBreakdown = (payload, fallback = {}) => {
       return { error: "Job order employee requires daily rate greater than 0." };
     }
 
-    basicSalary = Number((dailyRate * (payrollLeaveApplied ? payablePresentDays : presentDays)).toFixed(2));
+    // The daily rate covers an 8-hour day; longer official days pay pro rata.
+    basicSalary = Number((dailyRate * dayEquivalent * (payrollLeaveApplied ? payablePresentDays : presentDays)).toFixed(2));
   }
 
   const overtimePay = Number((overtimeHours * overtimeRate).toFixed(2));
   const grossSalary = Number((basicSalary + allowance).toFixed(2));
 
+  const deductionOptions = normalizeDeductionOptions(
+    payload?.deductionOptions ?? fallback.deductionOptions,
+    employeeCategory,
+    deductionSettings
+  );
+  let deductionBreakdown = null;
+  let employerContribution = 0;
+
   if (autoGovernmentDeductions) {
-    const monthlyBasicSalary = salaryGradeAmount || (dailyRate > 0 ? dailyRate * 22 : grossSalary);
-    if (employeeCategory === "regular") {
-      gsisDeduction = computeGsisEmployeeShare(monthlyBasicSalary);
-      sssDeduction = 0;
-    } else {
-      sssDeduction = computeSssEmployeeShare(monthlyBasicSalary);
-      gsisDeduction = 0;
-    }
-    philhealthDeduction = computePhilhealthEmployeeShare(monthlyBasicSalary);
-    pagibigDeduction = computePagibigEmployeeShare(monthlyBasicSalary);
-    const taxableIncome = Math.max(0, grossSalary - sssDeduction - gsisDeduction - philhealthDeduction - pagibigDeduction);
-    taxDeduction = computeMonthlyWithholdingTax(taxableIncome);
+    const monthlyRate = employeeCategory === "job_order" ? dailyRate * 22 : salaryGradeAmount;
+    deductionBreakdown = computeGovernmentDeductions({
+      employeeCategory,
+      monthlyRate,
+      basicEarned: basicSalary,
+      allowance,
+      options: deductionOptions,
+      // Regular and COS pay is a monthly amount; JO pay covers only the
+      // days in the pay period, so monthly contributions are prorated.
+      settings: deductionSettings,
+      periodFraction: employeeCategory === "job_order" && (deductionSettings?.prorateJobOrder ?? true)
+        ? payPeriodMonthFraction(
+          payload?.payPeriodStart ?? fallback.payPeriodStart,
+          payload?.payPeriodEnd ?? fallback.payPeriodEnd
+        )
+        : 1
+    });
+    gsisDeduction = deductionBreakdown.gsis.employee;
+    sssDeduction = deductionBreakdown.sss.employee;
+    philhealthDeduction = deductionBreakdown.philhealth.employee;
+    pagibigDeduction = deductionBreakdown.pagibig.employee;
+    taxDeduction = deductionBreakdown.tax.total;
+    employerContribution = deductionBreakdown.employerTotal;
   }
 
   const totalDeduction = Number((taxDeduction + sssDeduction + gsisDeduction + philhealthDeduction + pagibigDeduction + otherDeduction).toFixed(2));
@@ -411,7 +450,8 @@ const computeSalaryBreakdown = (payload, fallback = {}) => {
       pendingLeaveDays: Number(pendingLeaveDays.toFixed(2)),
       unresolvedAttendanceDays: Number(unresolvedAttendanceDays.toFixed(2)),
       inferredAbsentDays: Number(inferredAbsentDays.toFixed(2)),
-      absenceDeduction: Number((employeeCategory === "regular" && payrollLeaveApplied ? (salaryGradeAmount / 22) * (unpaidLeaveDays + inferredAbsentDays) : employeeCategory === "cos" && payrollLeaveApplied ? (salaryGradeAmount / Math.max(workingDays, 1)) * (unpaidLeaveDays + inferredAbsentDays) : employeeCategory === "job_order" && payrollLeaveApplied ? dailyRate * (unpaidLeaveDays + inferredAbsentDays) : 0).toFixed(2)),
+      absenceDeduction: Number((employeeCategory === "regular" && payrollLeaveApplied ? (salaryGradeAmount / 22) * dayEquivalent * (unpaidLeaveDays + inferredAbsentDays) : employeeCategory === "cos" && payrollLeaveApplied ? (salaryGradeAmount / Math.max(workingDays, 1)) * (unpaidLeaveDays + inferredAbsentDays) : employeeCategory === "job_order" && payrollLeaveApplied ? dailyRate * dayEquivalent * (unpaidLeaveDays + inferredAbsentDays) : 0).toFixed(2)),
+      dayEquivalent,
       dailyRate: Number(dailyRate.toFixed(2)),
     autoGovernmentDeductions,
     basicSalary: Number(basicSalary.toFixed(2)),
@@ -425,6 +465,9 @@ const computeSalaryBreakdown = (payload, fallback = {}) => {
     philhealthDeduction: Number(philhealthDeduction.toFixed(2)),
     pagibigDeduction: Number(pagibigDeduction.toFixed(2)),
     otherDeduction: Number(otherDeduction.toFixed(2)),
+    deductionOptions,
+    deductionBreakdown,
+    employerContribution: Number(employerContribution.toFixed(2)),
     grossSalary,
     totalDeduction,
     netSalary
@@ -717,15 +760,24 @@ export const previewSalaryComputation = async (req, res) => {
         payPeriodEnd: payload.payPeriodEnd
       });
     }
-    const result = computeSalaryBreakdown({ ...payload, ...(payrollResolution?.payrollData || {}) });
+    const { payload: pricedPayload, salaryGradeInfo } = await withAssignedSalary({
+      ...payload,
+      ...(payrollResolution?.payrollData || {})
+    });
+    const result = computeSalaryBreakdown(pricedPayload, {}, (await getDeductionSettings()).settings);
 
     if (result.error) {
-      return res.status(400).json({ message: result.error });
+      return res.status(400).json({ message: result.error, salaryGradeInfo });
     }
 
     const computation = result.computation;
 
-    res.json({ computation, attendance: payrollResolution?.attendance || null, leavePayroll: payrollResolution?.leavePayroll || null });
+    res.json({
+      computation,
+      salaryGradeInfo,
+      attendance: payrollResolution?.attendance || null,
+      leavePayroll: payrollResolution?.leavePayroll || null
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -763,9 +815,10 @@ export const getSalaryProfiles = async (req, res) => {
     if (campusFilter) employeeWhere.campus = campusFilter;
     const userRows = await User.findAll({
       where: employeeWhere,
-      attributes: ["id", "CompleteName", "employeeBiometricId", "campus", "department", "employeeCategory"],
+      attributes: ["id", "CompleteName", "employeeBiometricId", "campus", "department", "employeeCategory", "salaryGrade", "salaryStep"],
       order: [["CompleteName", "ASC"]]
     });
+    const salarySettings = await getSalaryScheduleSettings();
     const employees = userRows
       .filter((user) => String(user.employeeBiometricId || "").trim())
       .map((user) => ({
@@ -774,10 +827,13 @@ export const getSalaryProfiles = async (req, res) => {
         employeeBiometricId: String(user.employeeBiometricId).trim(),
         campus: user.campus,
         department: user.department,
-        employeeCategory: user.employeeCategory
+        employeeCategory: user.employeeCategory,
+        assignedSalary: user.salaryGrade && user.salaryStep
+          ? lookupMonthlySalary({ grade: user.salaryGrade, step: user.salaryStep, settings: salarySettings })
+          : null
       }));
 
-    res.json({ profiles, employees });
+    res.json({ profiles, employees, salarySettings });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -794,8 +850,13 @@ export const createSalaryProfile = async (req, res) => {
     const employeeBiometricId = String(req.body?.employeeBiometricId || "").trim();
     const employeeName = String(req.body?.employeeName || "").trim();
     const employeeCategory = String(req.body?.employeeCategory || "").trim().toLowerCase();
-    const salaryGrade = String(req.body?.salaryGrade || "").trim().toUpperCase();
-    const salaryGradeAmount = Math.max(0, parseNumber(req.body?.salaryGradeAmount) || 0);
+    const employeeBiometricIdForGrade = String(req.body?.employeeBiometricId || "").trim();
+    const { payload: gradedBody } = await withAssignedSalary(
+      { ...(req.body || {}), employeeBiometricId: employeeBiometricIdForGrade, employeeCategory },
+      new Date()
+    );
+    const salaryGrade = normalizeSalaryGradeLabel(gradedBody?.salaryGrade);
+    const salaryGradeAmount = Math.max(0, parseNumber(gradedBody?.salaryGradeAmount) || 0);
     const dailyRate = Math.max(0, parseNumber(req.body?.dailyRate) || 0);
     const defaultAllowance = Math.max(0, parseNumber(req.body?.defaultAllowance) || 0);
     const defaultTaxDeduction = Math.max(0, parseNumber(req.body?.defaultTaxDeduction) || 0);
@@ -855,6 +916,7 @@ export const createSalaryProfile = async (req, res) => {
       defaultPagibigDeduction,
       defaultOtherDeduction,
       autoGovernmentDeductions,
+      deductionOptions: normalizeDeductionOptions(req.body?.deductionOptions, employeeCategory, (await getDeductionSettings()).settings),
       campus,
       createdBy: req.user.id
     });
@@ -881,8 +943,14 @@ export const updateSalaryProfile = async (req, res) => {
 
     const employeeName = String(req.body?.employeeName || profile.employeeName).trim();
     const employeeCategory = String(req.body?.employeeCategory || profile.employeeCategory).trim().toLowerCase();
-    const salaryGrade = String(req.body?.salaryGrade ?? profile.salaryGrade ?? "").trim().toUpperCase();
-    const salaryGradeAmount = Math.max(0, parseNumber(req.body?.salaryGradeAmount ?? profile.salaryGradeAmount) || 0);
+    const { payload: gradedBody } = await withAssignedSalary({
+      salaryGrade: req.body?.salaryGrade ?? profile.salaryGrade,
+      salaryGradeAmount: req.body?.salaryGradeAmount ?? profile.salaryGradeAmount,
+      employeeBiometricId: profile.employeeBiometricId,
+      employeeCategory
+    }, new Date());
+    const salaryGrade = normalizeSalaryGradeLabel(gradedBody.salaryGrade);
+    const salaryGradeAmount = Math.max(0, parseNumber(gradedBody.salaryGradeAmount) || 0);
     const dailyRate = Math.max(0, parseNumber(req.body?.dailyRate ?? profile.dailyRate) || 0);
     const defaultAllowance = Math.max(0, parseNumber(req.body?.defaultAllowance ?? profile.defaultAllowance) || 0);
     const defaultTaxDeduction = Math.max(0, parseNumber(req.body?.defaultTaxDeduction ?? profile.defaultTaxDeduction) || 0);
@@ -930,6 +998,7 @@ export const updateSalaryProfile = async (req, res) => {
     profile.defaultPagibigDeduction = defaultPagibigDeduction;
     profile.defaultOtherDeduction = defaultOtherDeduction;
     profile.autoGovernmentDeductions = autoGovernmentDeductions;
+    profile.deductionOptions = normalizeDeductionOptions(req.body?.deductionOptions ?? profile.deductionOptions, employeeCategory, (await getDeductionSettings()).settings);
     profile.campus = campus;
     await profile.save();
 
@@ -992,8 +1061,9 @@ export const autofillSalaryFromAttendance = async (req, res) => {
       payPeriodEnd
     });
     const attendanceCounts = payrollResolution.attendance;
+    const { settings: deductionSettings } = await getDeductionSettings();
 
-    const suggested = {
+    const baseSuggestion = {
       employeeName: profile.employeeName,
       employeeBiometricId: profile.employeeBiometricId,
       employeeCategory: profile.employeeCategory,
@@ -1008,20 +1078,23 @@ export const autofillSalaryFromAttendance = async (req, res) => {
       pagibigDeduction: Number(profile.defaultPagibigDeduction || 0),
       otherDeduction: Number(profile.defaultOtherDeduction || 0),
       autoGovernmentDeductions: Boolean(profile.autoGovernmentDeductions),
+      deductionOptions: normalizeDeductionOptions(profile.deductionOptions, profile.employeeCategory, deductionSettings),
       campus: profile.campus,
       payPeriodStart,
       payPeriodEnd,
       ...payrollResolution.payrollData
     };
+    const { payload: suggested, salaryGradeInfo } = await withAssignedSalary(baseSuggestion, payPeriodStart);
 
-    const result = computeSalaryBreakdown(suggested);
+    const result = computeSalaryBreakdown(suggested, {}, deductionSettings);
 
     if (result.error) {
-      return res.status(400).json({ message: result.error });
+      return res.status(400).json({ message: result.error, salaryGradeInfo });
     }
 
     res.json({
       profile,
+      salaryGradeInfo,
       attendance: attendanceCounts,
       leavePayroll: payrollResolution.leavePayroll,
       computation: result.computation,
@@ -1151,10 +1224,17 @@ export const createSalaryRecord = async (req, res) => {
       if (issue) return res.status(409).json({ message: issue, leavePayroll: payrollResolution.leavePayroll });
     }
 
-    const result = computeSalaryBreakdown({ ...(req.body || {}), ...(payrollResolution?.payrollData || {}) });
+    const { payload: pricedPayload, salaryGradeInfo } = await withAssignedSalary({
+      ...(req.body || {}),
+      employeeBiometricId,
+      employeeCategory,
+      payPeriodStart,
+      ...(payrollResolution?.payrollData || {})
+    });
+    const result = computeSalaryBreakdown(pricedPayload, {}, (await getDeductionSettings()).settings);
 
     if (result.error) {
-      return res.status(400).json({ message: result.error });
+      return res.status(400).json({ message: result.error, salaryGradeInfo });
     }
 
     const computation = result.computation;
@@ -1179,7 +1259,7 @@ export const createSalaryRecord = async (req, res) => {
       processedBy: req.user.id
     });
 
-    res.status(201).json({ record: created, leavePayroll: payrollResolution?.leavePayroll || null });
+    res.status(201).json({ record: created, salaryGradeInfo, leavePayroll: payrollResolution?.leavePayroll || null });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1247,6 +1327,9 @@ export const updateSalaryRecord = async (req, res) => {
       holidayDays: record.holidayDays,
       dailyRate: record.dailyRate,
       autoGovernmentDeductions: record.autoGovernmentDeductions,
+      deductionOptions: record.deductionOptions,
+      payPeriodStart,
+      payPeriodEnd,
       allowance: record.allowance,
       overtimeHours: record.overtimeHours,
       overtimeRate: record.overtimeRate,
@@ -1256,7 +1339,7 @@ export const updateSalaryRecord = async (req, res) => {
       philhealthDeduction: record.philhealthDeduction,
       pagibigDeduction: record.pagibigDeduction,
       otherDeduction: record.otherDeduction
-    });
+    }, (await getDeductionSettings()).settings);
 
     if (result.error) {
       return res.status(400).json({ message: result.error });
@@ -1283,6 +1366,9 @@ export const updateSalaryRecord = async (req, res) => {
     record.pagibigDeduction = computation.pagibigDeduction;
     record.otherDeduction = computation.otherDeduction;
     record.autoGovernmentDeductions = computation.autoGovernmentDeductions;
+    record.deductionOptions = computation.deductionOptions;
+    record.deductionBreakdown = computation.deductionBreakdown;
+    record.employerContribution = computation.employerContribution;
     record.grossSalary = computation.grossSalary;
     record.totalDeduction = computation.totalDeduction;
     record.netSalary = computation.netSalary;

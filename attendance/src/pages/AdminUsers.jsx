@@ -1,28 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import {
-  Users,
-  LogOut,
-  UserCircle,
-  LayoutDashboard,
-  Menu,
-  X,
-  ShieldBan,
-  ShieldCheck,
-  BadgeCheck,
-  Fingerprint,
-  Loader,
-  Upload,
-  Download,
-  FileSpreadsheet,
-  BarChart3,
-  Wallet,
-  Clock3,
-  Check,
-  Landmark
-} from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Users, LogOut, UserCircle, Menu, X, ShieldBan, ShieldCheck, BadgeCheck, Fingerprint, Loader, Upload, Download, Clock3, Check, Landmark } from "lucide-react";
 import PageSkeleton from "../components/PageSkeleton";
-import { getSidebarNavigation } from "../components/sidebarNavigation";
+import SidebarNav from "../components/SidebarNav";
 import { clearAuthSession, getAuthToken, getAuthUserFromToken } from "../utils/authSession";
 import { getNetworkBasedSkeletonDelay } from "../utils/networkSkeleton";
 
@@ -83,7 +63,6 @@ const escapeCsvValue = (value) => {
 
 export default function AdminUsers() {
   const navigate = useNavigate();
-  const location = useLocation();
   const API = import.meta.env.VITE_API_URL;
   const token = getAuthToken();
 
@@ -116,8 +95,6 @@ export default function AdminUsers() {
   const authUser = getAuthUserFromToken();
   const role = authUser?.role || "staff";
   const adminEmail = authUser?.email || "admin@minsu.edu.ph";
-
-  const navItems = getSidebarNavigation(role);
 
   const filteredUsers = useMemo(() => {
     const normalizedSearch = String(searchTerm || "").trim().toLowerCase();
@@ -411,7 +388,7 @@ export default function AdminUsers() {
 
   return (
     <div
-      className={`min-h-screen p-3 md:p-4 ${
+      className={`ui-shell ${isDarkMode ? "ui-dark" : ""} min-h-screen p-3 md:p-4 ${
         isDarkMode ? "bg-slate-950" : "bg-slate-100"
       }`}
     >
@@ -420,12 +397,12 @@ export default function AdminUsers() {
           <div className="absolute inset-0 bg-slate-950/60 backdrop-blur-[2px]" onClick={() => setIsSidebarOpen(false)}></div>
 
           <aside
-            className={`absolute left-0 top-0 h-full w-80 overflow-y-auto border-r shadow-2xl ${
+            className={`ui-sidebar absolute left-0 top-0 h-full w-80 overflow-y-auto border-r shadow-2xl ${
               isDarkMode ? "bg-slate-900 border-slate-700" : "bg-white border-slate-200"
             }`}
           >
             <div
-              className={`px-5 py-6 border-b ${
+              className={`px-4 py-4 border-b ${
                 isDarkMode ? "border-slate-800 bg-gradient-to-br from-green-950 to-slate-900" : "border-slate-200 bg-gradient-to-br from-green-50 via-white to-amber-50"
               }`}
             >
@@ -443,50 +420,19 @@ export default function AdminUsers() {
                 <div className={`mx-auto flex h-16 w-16 items-center justify-center rounded-full border-4 shadow-sm ${isDarkMode ? "border-green-300 bg-slate-800 text-green-300" : "border-green-700 bg-white text-green-700"}`}>
                   <Landmark className="h-8 w-8" />
                 </div>
-                <h2 className={`mt-3 text-lg font-bold ${isDarkMode ? "text-white" : "text-slate-900"}`}>Municipality of Bongabong</h2>
-                <p className={`mt-1 text-xs italic ${isDarkMode ? "text-slate-400" : "text-slate-600"}`}>Attendance and Payroll Management System</p>
+                <h2 className={`ui-brand-title mt-3 text-lg font-bold ${isDarkMode ? "text-white" : "text-slate-900"}`}>Municipality of Bongabong</h2>
+                <p className={`ui-brand-subtitle mt-1 text-xs italic ${isDarkMode ? "text-slate-400" : "text-slate-600"}`}>Attendance and Payroll Management System</p>
               </div>
 
             </div>
 
             <div className="p-4">
-              <nav className="space-y-2">
-                {navItems.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = location.pathname === item.to;
-
-                  return (
-                    <Link
-                      key={item.to}
-                      to={item.to}
-                      onClick={() => setIsSidebarOpen(false)}
-                      className={`group flex items-center gap-3 rounded-xl border px-3 py-3 transition-all ${
-                        isActive
-                          ? "border-green-600 bg-green-600 text-white shadow-lg shadow-green-600/20"
-                          : isDarkMode
-                          ? "border-slate-800 bg-slate-800/40 text-slate-200 hover:border-slate-700 hover:bg-slate-800"
-                          : "border-slate-200 bg-slate-50 text-slate-700 hover:border-green-200 hover:bg-green-50"
-                      }`}
-                    >
-                      <span className={`inline-flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
-                        isActive
-                          ? "bg-white/20"
-                          : isDarkMode
-                          ? "bg-slate-700 text-slate-200 group-hover:bg-slate-700"
-                          : "bg-white text-slate-600 group-hover:bg-green-100"
-                      }`}>
-                        <Icon className="w-4 h-4" />
-                      </span>
-                      <span className="text-sm font-medium">{item.label}</span>
-                    </Link>
-                  );
-                })}
-              </nav>
+              <SidebarNav role={role} isDarkMode={isDarkMode} onNavigate={() => setIsSidebarOpen(false)} />
 
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full mt-4 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium transition-colors"
+                className="w-full mt-3 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium transition-colors"
               >
                 <LogOut className="w-4 h-4" />
                 Logout
@@ -496,64 +442,34 @@ export default function AdminUsers() {
         </div>
       )}
 
-      <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-[288px_minmax(0,1fr)] gap-4 items-start">
+      <div className="ui-layout max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-[288px_minmax(0,1fr)] gap-4 items-start">
         <aside
-          className={`sticky top-4 hidden h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)] self-start overflow-y-auto rounded-3xl border shadow-sm md:block ${
+          className={`ui-sidebar sticky top-4 hidden h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)] self-start overflow-y-auto rounded-3xl border shadow-sm md:block ${
             isDarkMode ? "bg-slate-900 border-slate-700" : "bg-white border-slate-200"
           }`}
         >
           <div
-            className={`px-5 py-6 border-b ${
+            className={`px-4 py-4 border-b ${
               isDarkMode ? "border-slate-800 bg-gradient-to-br from-green-950 to-slate-900" : "border-slate-200 bg-gradient-to-br from-green-50 via-white to-amber-50"
             }`}
           >
-            <div className="text-center">
-              <div className={`mx-auto flex h-16 w-16 items-center justify-center rounded-full border-4 shadow-sm ${isDarkMode ? "border-green-300 bg-slate-800 text-green-300" : "border-green-700 bg-white text-green-700"}`}>
+            <div className="ui-brand text-center">
+              <div className={`ui-brand-logo mx-auto flex h-16 w-16 items-center justify-center rounded-full border-4 shadow-sm ${isDarkMode ? "border-green-300 bg-slate-800 text-green-300" : "border-green-700 bg-white text-green-700"}`}>
                 <Landmark className="h-8 w-8" />
               </div>
-              <h2 className={`mt-3 text-lg font-bold ${isDarkMode ? "text-white" : "text-slate-900"}`}>Municipality of Bongabong</h2>
-              <p className={`mt-1 text-xs italic ${isDarkMode ? "text-slate-400" : "text-slate-600"}`}>Attendance and Payroll Management System</p>
+              <h2 className={`ui-brand-title mt-3 text-lg font-bold ${isDarkMode ? "text-white" : "text-slate-900"}`}>Municipality of Bongabong</h2>
+              <p className={`ui-brand-subtitle mt-1 text-xs italic ${isDarkMode ? "text-slate-400" : "text-slate-600"}`}>Attendance and Payroll Management System</p>
             </div>
 
           </div>
 
           <div className="p-4">
-            <nav className="space-y-2">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = location.pathname === item.to;
-
-                return (
-                  <Link
-                    key={item.to}
-                    to={item.to}
-                    className={`group flex items-center gap-3 rounded-xl border px-3 py-3 transition-all ${
-                      isActive
-                        ? "border-green-600 bg-green-600 text-white shadow-lg shadow-green-600/20"
-                        : isDarkMode
-                        ? "border-slate-800 bg-slate-800/40 text-slate-200 hover:border-slate-700 hover:bg-slate-800"
-                        : "border-slate-200 bg-slate-50 text-slate-700 hover:border-green-200 hover:bg-green-50"
-                    }`}
-                  >
-                    <span className={`inline-flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
-                      isActive
-                        ? "bg-white/20"
-                        : isDarkMode
-                        ? "bg-slate-700 text-slate-200 group-hover:bg-slate-700"
-                        : "bg-white text-slate-600 group-hover:bg-green-100"
-                    }`}>
-                      <Icon className="w-4 h-4" />
-                    </span>
-                    <span className="text-sm font-medium">{item.label}</span>
-                  </Link>
-                );
-              })}
-            </nav>
+            <SidebarNav role={role} isDarkMode={isDarkMode} />
 
             <button
               type="button"
               onClick={handleLogout}
-              className="w-full mt-4 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium transition-colors"
+              className="w-full mt-3 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium transition-colors"
             >
               <LogOut className="w-4 h-4" />
               Logout
@@ -562,7 +478,7 @@ export default function AdminUsers() {
         </aside>
 
         <main
-          className={`rounded-2xl shadow-sm overflow-hidden border ${
+          className={`ui-main rounded-2xl shadow-sm overflow-hidden border ${
             isDarkMode ? "bg-slate-800 border-slate-700" : "bg-white border-slate-200"
           }`}
         >

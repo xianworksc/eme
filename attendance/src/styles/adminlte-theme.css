@@ -1,0 +1,455 @@
+/*
+ * AdminLTE theme
+ * ---------------------------------------------------------------------------
+ * Activated when an admin selects "AdminLTE Theme" in Settings, which sets
+ * <html data-ui-theme="adminlte">. Everything here is scoped to that attribute,
+ * so the default theme is untouched.
+ *
+ * The pages are built with Tailwind, so instead of loading Bootstrap/AdminLTE
+ * (which would clash with Tailwind's class names) this file recreates the
+ * AdminLTE 3 look:
+ *   - AdminLTE / Bootstrap 4 colour palette (remapped Tailwind colour tokens)
+ *   - Source Sans font
+ *   - full-height dark "sidebar-dark-primary" sidebar flush to the left
+ *   - light-grey content wrapper with flat, lightly-shadowed cards
+ *   - AdminLTE dark-mode colours when the user's light/dark toggle is "dark"
+ *
+ * Styles are unlayered, so they take precedence over Tailwind's layered
+ * utilities without needing !important.
+ */
+
+/* ------------------------------------------------------------------------ */
+/* Palette + typography                                                      */
+/* ------------------------------------------------------------------------ */
+
+html[data-ui-theme="adminlte"] {
+	font-family: "Source Sans 3", "Source Sans Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+	color: #212529;
+	background: #f4f6f9;
+
+	/* Primary (AdminLTE #007bff) – replaces the default emerald accent */
+	--color-emerald-50: #e7f1ff;
+	--color-emerald-100: #cce5ff;
+	--color-emerald-200: #b8daff;
+	--color-emerald-300: #80bdff;
+	--color-emerald-400: #4da3ff;
+	--color-emerald-500: #1a88ff;
+	--color-emerald-600: #007bff;
+	--color-emerald-700: #0069d9;
+	--color-emerald-800: #0062cc;
+	--color-emerald-900: #004085;
+	--color-emerald-950: #002752;
+
+	--color-blue-50: #e7f1ff;
+	--color-blue-100: #cce5ff;
+	--color-blue-200: #b8daff;
+	--color-blue-300: #80bdff;
+	--color-blue-400: #4da3ff;
+	--color-blue-500: #1a88ff;
+	--color-blue-600: #007bff;
+	--color-blue-700: #0069d9;
+	--color-blue-800: #0062cc;
+	--color-blue-900: #004085;
+	--color-blue-950: #002752;
+
+	/* Teal accents become AdminLTE "info" */
+	--color-teal-50: #e8f6f8;
+	--color-teal-100: #d1ecf1;
+	--color-teal-200: #bee5eb;
+	--color-teal-300: #86cfda;
+	--color-teal-400: #4fb9c9;
+	--color-teal-500: #17a2b8;
+	--color-teal-600: #17a2b8;
+	--color-teal-700: #138496;
+	--color-teal-800: #117a8b;
+	--color-teal-900: #0c5460;
+	--color-teal-950: #062a30;
+
+	/* Success */
+	--color-green-50: #eaf6ec;
+	--color-green-100: #d4edda;
+	--color-green-200: #c3e6cb;
+	--color-green-300: #8fd19e;
+	--color-green-400: #5cbf73;
+	--color-green-500: #28a745;
+	--color-green-600: #28a745;
+	--color-green-700: #218838;
+	--color-green-800: #1e7e34;
+	--color-green-900: #155724;
+	--color-green-950: #0b2e13;
+
+	/* Danger */
+	--color-red-50: #fbeaec;
+	--color-red-100: #f8d7da;
+	--color-red-200: #f5c6cb;
+	--color-red-300: #ed969e;
+	--color-red-400: #e4606d;
+	--color-red-500: #dc3545;
+	--color-red-600: #dc3545;
+	--color-red-700: #c82333;
+	--color-red-800: #bd2130;
+	--color-red-900: #721c24;
+	--color-red-950: #491217;
+
+	--color-rose-50: #fbeaec;
+	--color-rose-100: #f8d7da;
+	--color-rose-200: #f5c6cb;
+	--color-rose-300: #ed969e;
+	--color-rose-400: #e4606d;
+	--color-rose-500: #dc3545;
+	--color-rose-600: #dc3545;
+	--color-rose-700: #c82333;
+	--color-rose-800: #bd2130;
+	--color-rose-900: #721c24;
+	--color-rose-950: #491217;
+
+	/* Warning */
+	--color-amber-50: #fff8e1;
+	--color-amber-100: #fff3cd;
+	--color-amber-200: #ffeeba;
+	--color-amber-300: #ffdf7e;
+	--color-amber-400: #ffcd39;
+	--color-amber-500: #ffc107;
+	--color-amber-600: #e0a800;
+	--color-amber-700: #d39e00;
+	--color-amber-800: #856404;
+	--color-amber-900: #533f03;
+	--color-amber-950: #3a2c02;
+
+	/* Neutrals – Bootstrap / AdminLTE greys */
+	--color-slate-50: #f8f9fa;
+	--color-slate-100: #e9ecef;
+	--color-slate-200: #dee2e6;
+	--color-slate-300: #ced4da;
+	--color-slate-400: #adb5bd;
+	--color-slate-500: #6c757d;
+	--color-slate-600: #5a6268;
+	--color-slate-700: #4b545c;
+	--color-slate-800: #343a40;
+	--color-slate-900: #2b3035;
+	--color-slate-950: #1f2326;
+
+	--alte-primary: #007bff;
+	--alte-sidebar-bg: #343a40;
+	--alte-sidebar-color: #c2c7d0;
+	--alte-sidebar-border: #4b545c;
+	--alte-body-bg: #f4f6f9;
+	--alte-dark-body-bg: #454d55;
+	--alte-card-shadow: 0 0 1px rgba(0, 0, 0, 0.125), 0 1px 3px rgba(0, 0, 0, 0.2);
+	--alte-elevation-4: 0 14px 28px rgba(0, 0, 0, 0.25), 0 10px 10px rgba(0, 0, 0, 0.22);
+	--alte-radius: 0.25rem;
+}
+
+html[data-ui-theme="adminlte"] ::selection {
+	background: rgba(0, 123, 255, 0.25);
+	color: inherit;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Page shell / content wrapper                                              */
+/* ------------------------------------------------------------------------ */
+
+html[data-ui-theme="adminlte"] .ui-shell,
+html[data-ui-theme="adminlte"] .ui-skeleton {
+	padding: 0;
+	background: var(--alte-body-bg);
+	transition: none;
+}
+
+html[data-ui-theme="adminlte"] .ui-shell.ui-dark,
+html[data-ui-theme="adminlte"] .ui-skeleton.ui-dark {
+	background: var(--alte-dark-body-bg);
+	color: #fff;
+}
+
+/* Decorative blurred blobs of the default theme */
+html[data-ui-theme="adminlte"] .ui-shell > .pointer-events-none.absolute {
+	display: none;
+}
+
+html[data-ui-theme="adminlte"] .ui-layout {
+	max-width: none;
+	margin: 0;
+	gap: 0;
+	align-items: start;
+}
+
+@media (min-width: 48rem) {
+	html[data-ui-theme="adminlte"] .ui-layout {
+		grid-template-columns: 250px minmax(0, 1fr);
+	}
+}
+
+/* Content column (everything in the layout that is not the sidebar) */
+html[data-ui-theme="adminlte"] .ui-layout > :not(.ui-sidebar) {
+	margin: 1rem;
+	min-width: 0;
+}
+
+@media (min-width: 48rem) {
+	html[data-ui-theme="adminlte"] .ui-layout > :not(.ui-sidebar) {
+		margin: 1.25rem 1.5rem;
+	}
+}
+
+/* Cards, panels, buttons and inputs: flat AdminLTE corners and shadows */
+html[data-ui-theme="adminlte"] .ui-layout > :not(.ui-sidebar)[class*="rounded"],
+html[data-ui-theme="adminlte"] .ui-layout > :not(.ui-sidebar) [class*="rounded"]:not(.rounded-full),
+html[data-ui-theme="adminlte"] .ui-auth-card,
+html[data-ui-theme="adminlte"] .ui-auth-card [class*="rounded"]:not(.rounded-full),
+html[data-ui-theme="adminlte"] .ui-skeleton [class*="rounded"]:not(.rounded-full) {
+	border-radius: var(--alte-radius);
+}
+
+html[data-ui-theme="adminlte"] .ui-layout > :not(.ui-sidebar)[class*="shadow"],
+html[data-ui-theme="adminlte"] .ui-layout > :not(.ui-sidebar) [class*="shadow-"],
+html[data-ui-theme="adminlte"] .ui-layout > :not(.ui-sidebar) .shadow,
+html[data-ui-theme="adminlte"] .ui-auth-card {
+	box-shadow: var(--alte-card-shadow);
+}
+
+html[data-ui-theme="adminlte"] .ui-layout > :not(.ui-sidebar)[class*="backdrop-blur"],
+html[data-ui-theme="adminlte"] .ui-layout > :not(.ui-sidebar) [class*="backdrop-blur"] {
+	backdrop-filter: none;
+}
+
+/* Main card: solid white (AdminLTE .card) instead of translucent glass */
+html[data-ui-theme="adminlte"] .ui-layout > .ui-main[class*="border"] {
+	border-color: transparent;
+	background-color: #fff;
+}
+
+html[data-ui-theme="adminlte"] .ui-dark .ui-layout > .ui-main[class*="border"] {
+	background-color: var(--color-slate-800);
+}
+
+html[data-ui-theme="adminlte"] .ui-layout > :not(.ui-sidebar) h1 {
+	font-weight: 400;
+	letter-spacing: normal;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Sidebar ("main-sidebar sidebar-dark-primary elevation-4")                 */
+/* ------------------------------------------------------------------------ */
+
+html[data-ui-theme="adminlte"] .ui-sidebar {
+	background: var(--alte-sidebar-bg);
+	color: var(--alte-sidebar-color);
+	border: 0;
+	border-radius: 0;
+	box-shadow: var(--alte-elevation-4);
+	backdrop-filter: none;
+}
+
+/* Desktop: full-height, flush to the left edge */
+html[data-ui-theme="adminlte"] .ui-layout > .ui-sidebar {
+	top: 0;
+	height: 100vh;
+	max-height: 100vh;
+}
+
+/* Mobile drawer width */
+html[data-ui-theme="adminlte"] .fixed > .ui-sidebar {
+	width: 250px;
+	max-width: 85vw;
+}
+
+/* Flatten everything inside the sidebar to the dark palette */
+html[data-ui-theme="adminlte"] .ui-sidebar * {
+	color: inherit;
+	border-color: var(--alte-sidebar-border);
+	box-shadow: none;
+	backdrop-filter: none;
+}
+
+html[data-ui-theme="adminlte"] .ui-sidebar *:not(.ui-nav-link) {
+	background-color: transparent;
+	background-image: none;
+}
+
+html[data-ui-theme="adminlte"] .ui-sidebar [class*="rounded"]:not(.rounded-full) {
+	border-radius: var(--alte-radius);
+}
+
+html[data-ui-theme="adminlte"] .ui-sidebar h1,
+html[data-ui-theme="adminlte"] .ui-sidebar h2,
+html[data-ui-theme="adminlte"] .ui-sidebar h3 {
+	color: #fff;
+}
+
+/* "Workspace" panel → AdminLTE user-panel (separated by a thin border) */
+html[data-ui-theme="adminlte"] .ui-sidebar [class*="bg-gradient"] {
+	border: 0;
+	border-bottom: 1px solid var(--alte-sidebar-border);
+	border-radius: 0;
+	padding-left: 0.5rem;
+	padding-right: 0.5rem;
+}
+
+/* Brand link */
+html[data-ui-theme="adminlte"] .ui-brand {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	align-items: center;
+	column-gap: 0.65rem;
+	text-align: left;
+	padding-bottom: 0.85rem;
+	border-bottom: 1px solid var(--alte-sidebar-border);
+}
+
+html[data-ui-theme="adminlte"] .ui-brand-logo {
+	grid-row: span 2;
+	flex-shrink: 0;
+	margin: 0;
+	width: 2.4rem;
+	height: 2.4rem;
+	border-width: 0;
+	background-color: #fff;
+	color: var(--alte-primary);
+	box-shadow: 0 3px 6px rgba(0, 0, 0, 0.16), 0 3px 6px rgba(0, 0, 0, 0.23);
+	opacity: 0.9;
+}
+
+html[data-ui-theme="adminlte"] .ui-sidebar .ui-brand-logo {
+	background-color: #fff;
+	color: var(--alte-primary);
+}
+
+html[data-ui-theme="adminlte"] .ui-brand-logo svg {
+	width: 1.25rem;
+	height: 1.25rem;
+}
+
+html[data-ui-theme="adminlte"] .ui-brand-title {
+	margin: 0;
+	font-size: 1.05rem;
+	font-weight: 300;
+	line-height: 1.25;
+	color: #fff;
+}
+
+html[data-ui-theme="adminlte"] .ui-brand-subtitle {
+	margin: 0.1rem 0 0;
+	font-size: 0.72rem;
+	font-style: normal;
+	opacity: 0.75;
+}
+
+
+/* Sidebar buttons (logout, close…) */
+html[data-ui-theme="adminlte"] .ui-sidebar button {
+	border: 1px solid var(--alte-sidebar-border);
+	border-radius: var(--alte-radius);
+	transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+html[data-ui-theme="adminlte"] .ui-sidebar button:hover {
+	background-color: rgba(255, 255, 255, 0.1);
+	color: #fff;
+}
+
+/* Navigation (nav-sidebar / nav-pills) */
+html[data-ui-theme="adminlte"] .ui-nav > * {
+	margin: 0 0 0.2rem;
+}
+
+html[data-ui-theme="adminlte"] .ui-nav-link {
+	display: flex;
+	width: 100%;
+	align-items: center;
+	gap: 0.6rem;
+	padding: 0.5rem 1rem;
+	border: 0;
+	border-radius: var(--alte-radius);
+	background: transparent;
+	color: var(--alte-sidebar-color);
+	font-size: 1rem;
+	font-weight: 400;
+	box-shadow: none;
+	transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+html[data-ui-theme="adminlte"] .ui-nav-link:hover {
+	background-color: rgba(255, 255, 255, 0.1);
+	color: #fff;
+}
+
+html[data-ui-theme="adminlte"] .ui-nav-link.is-active,
+html[data-ui-theme="adminlte"] .ui-nav-link.is-active:hover {
+	background-color: var(--alte-primary);
+	color: #fff;
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.24);
+}
+
+/* Icon wrappers inside links lose their tile look */
+html[data-ui-theme="adminlte"] .ui-nav-link > span:first-child:not(:only-child) {
+	width: 1.6rem;
+	height: auto;
+	justify-content: center;
+}
+
+html[data-ui-theme="adminlte"] .ui-nav-link span {
+	font-size: inherit;
+	font-weight: inherit;
+}
+
+html[data-ui-theme="adminlte"] .ui-nav-link svg {
+	width: 1.05rem;
+	height: 1.05rem;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Auth pages ("login-page")                                                 */
+/* ------------------------------------------------------------------------ */
+
+html[data-ui-theme="adminlte"] .ui-auth {
+	background: #e9ecef;
+}
+
+html[data-ui-theme="adminlte"] .ui-auth.ui-dark {
+	background: var(--alte-dark-body-bg);
+}
+
+html[data-ui-theme="adminlte"] .ui-auth > .absolute.rounded-full,
+html[data-ui-theme="adminlte"] .ui-auth-card .blur-3xl {
+	display: none;
+}
+
+html[data-ui-theme="adminlte"] .ui-auth-card {
+	border: 0;
+	backdrop-filter: none;
+}
+
+html[data-ui-theme="adminlte"] .ui-auth-card + .absolute {
+	display: none;
+}
+
+/* Brand placed inside a header block that already draws a divider */
+html[data-ui-theme="adminlte"] .ui-sidebar [class*="bg-gradient"] .ui-brand {
+	padding-bottom: 0;
+	border-bottom: 0;
+}
+
+/* Sidebar section headings ("nav-header") and signed-in role line */
+html[data-ui-theme="adminlte"] .ui-nav-heading {
+	margin: 0;
+	padding: 0.75rem 1rem 0.3rem;
+	font-size: 0.72rem;
+	font-weight: 600;
+	letter-spacing: 0.08em;
+	color: #8f98a3;
+}
+
+html[data-ui-theme="adminlte"] .ui-nav-role {
+	padding: 0.4rem 1rem;
+	font-size: 0.8rem;
+	color: #c2c7d0;
+}
+
+html[data-ui-theme="adminlte"] .ui-nav-role strong {
+	color: #fff;
+}
+
+html[data-ui-theme="adminlte"] .ui-nav-group ul > li + li {
+	margin-top: 0.2rem;
+}

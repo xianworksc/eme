@@ -1,5 +1,6 @@
 import { DataTypes } from "sequelize";
 import sequelize from "../config/database.js";
+import { jsonTextColumn } from "../utils/jsonColumn.js";
 
 const SalaryProfile = sequelize.define(
   "SalaryProfile",
@@ -72,6 +73,7 @@ const SalaryProfile = sequelize.define(
       allowNull: false,
       defaultValue: true
     },
+    deductionOptions: jsonTextColumn("deductionOptions"),
     campus: {
       type: DataTypes.STRING,
       allowNull: false

@@ -19,12 +19,14 @@ export default function SidebarBranding({ dark = false, accent = "green" }) {
   const colors = ACCENTS[accent] || ACCENTS.green;
 
   return (
-    <div className="text-center">
-      <div className={`mx-auto flex h-16 w-16 items-center justify-center rounded-full border-4 bg-white shadow-sm ${dark ? colors.dark : colors.light} ${dark ? "bg-slate-800" : ""}`}>
-        <Landmark className="h-8 w-8" aria-hidden="true" />
+    <div className="ui-brand flex items-center gap-3 text-left">
+      <div className={`ui-brand-logo flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-[3px] bg-white shadow-sm ${dark ? colors.dark : colors.light} ${dark ? "bg-slate-800" : ""}`}>
+        <Landmark className="h-5 w-5" aria-hidden="true" />
       </div>
-      <h2 className={`mt-3 text-lg font-bold ${dark ? "text-white" : "text-slate-900"}`}>Municipality of Bongabong</h2>
-      <p className={`mt-1 text-xs italic ${dark ? "text-slate-400" : "text-slate-600"}`}>Attendance and Payroll Management System</p>
+      <div className="min-w-0">
+        <h2 className={`ui-brand-title text-[15px] font-bold leading-tight ${dark ? "text-white" : "text-slate-900"}`}>Municipality of Bongabong</h2>
+        <p className={`ui-brand-subtitle mt-0.5 text-[11px] leading-snug ${dark ? "text-slate-400" : "text-slate-600"}`}>Attendance &amp; Payroll Management</p>
+      </div>
     </div>
   );
 }

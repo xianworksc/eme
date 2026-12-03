@@ -1,3 +1,5 @@
+import { evaluateAttendanceRecord, isWorkDay } from "./officialTime.js";
+
 const toTimeMinutes = (value) => {
   if (!value) {
     return null;
@@ -81,6 +83,12 @@ const isNewUserInRange = (userCreatedAt, monthStart, rangeEnd) => {
   return createdDate >= startDate && createdDate <= endDate;
 };
 
+/**
+ * When `officialTime` (a schedule from utils/officialTime.js) is given,
+ * lateness and undertime are measured against it and punches on rest days
+ * (e.g. Friday in a Mon–Thu compressed week) do not offset absences.
+ * Without it the legacy 7:30 AM / shift-start rules apply.
+ */
 export const buildAttendanceSummary = ({
   userCreatedAt,
   records,
@@ -88,9 +96,12 @@ export const buildAttendanceSummary = ({
   rangeEnd,
   workDays,
   flexiTime = false,
-  shiftSchedule = ""
+  shiftSchedule = "",
+  officialTime = null
 }) => {
   const dailyPresence = new Map();
+  const dailyUndertime = new Map();
+  let restDayPresence = 0;
 
   records.forEach((record) => {
     const dateKey = String(record.attendanceDate || "").slice(0, 10);
@@ -99,22 +110,37 @@ export const buildAttendanceSummary = ({
       return;
     }
 
-    const lateDetected = isLateRecord(record, { flexiTime, shiftSchedule });
+    let lateDetected;
+    if (officialTime) {
+      if (!isWorkDay(officialTime, dateKey)) {
+        if (!dailyPresence.has(dateKey)) restDayPresence += 1;
+        dailyPresence.set(dateKey, false);
+        return;
+      }
+      const evaluation = evaluateAttendanceRecord(officialTime, record);
+      lateDetected = evaluation.late;
+      dailyUndertime.set(dateKey, Math.max(dailyUndertime.get(dateKey) || 0, evaluation.undertimeMinutes));
+    } else {
+      lateDetected = isLateRecord(record, { flexiTime, shiftSchedule });
+    }
     const current = dailyPresence.get(dateKey) || false;
 
     dailyPresence.set(dateKey, current || lateDetected);
   });
 
   const presentDays = dailyPresence.size;
+  const presentWorkDays = presentDays - restDayPresence;
   const lateDays = Array.from(dailyPresence.values()).filter(Boolean).length;
   const shouldIgnoreAbsenceForNewUser = isNewUserInRange(userCreatedAt, monthStart, rangeEnd) && presentDays === 0;
-  const absentDays = shouldIgnoreAbsenceForNewUser ? 0 : Math.max(workDays - presentDays, 0);
-  const onTimeDays = shouldIgnoreAbsenceForNewUser ? 0 : Math.max(presentDays - lateDays, 0);
+  const absentDays = shouldIgnoreAbsenceForNewUser ? 0 : Math.max(workDays - presentWorkDays, 0);
+  const onTimeDays = shouldIgnoreAbsenceForNewUser ? 0 : Math.max(presentWorkDays - lateDays, 0);
+  const undertimeMinutes = Array.from(dailyUndertime.values()).reduce((sum, value) => sum + value, 0);
 
   return {
     presentDays,
     lateDays,
     absentDays,
-    onTimeDays
+    onTimeDays,
+    ...(officialTime ? { undertimeMinutes, undertimeDays: Array.from(dailyUndertime.values()).filter(Boolean).length } : {})
   };
 };

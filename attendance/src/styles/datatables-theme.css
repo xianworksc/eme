@@ -1,0 +1,530 @@
+/*
+ * DataTables styling for the Employee Directory.
+ * Uses the Tailwind colour tokens, so it follows both the default theme and
+ * the AdminLTE theme (which remaps those tokens), plus light/dark mode via the
+ * `.ui-dark` class on the page shell.
+ */
+
+.employee-dt {
+	--edt-text: var(--color-slate-700);
+	--edt-strong: var(--color-slate-900);
+	--edt-muted: var(--color-slate-500);
+	--edt-border: var(--color-slate-200);
+	--edt-head-bg: var(--color-slate-50);
+	--edt-row-hover: var(--color-emerald-50);
+	--edt-group-bg: var(--color-slate-100);
+	--edt-input-bg: #fff;
+	--edt-accent: var(--color-emerald-600);
+	--edt-accent-hover: var(--color-emerald-700);
+	--edt-radius: 0.6rem;
+	color: var(--edt-text);
+	font-size: 0.875rem;
+}
+
+.ui-dark .employee-dt {
+	--edt-text: var(--color-slate-200);
+	--edt-strong: #fff;
+	--edt-muted: var(--color-slate-400);
+	--edt-border: var(--color-slate-700);
+	--edt-head-bg: var(--color-slate-800);
+	--edt-row-hover: color-mix(in oklab, var(--color-emerald-500) 12%, transparent);
+	--edt-group-bg: var(--color-slate-800);
+	--edt-input-bg: var(--color-slate-900);
+}
+
+html[data-ui-theme="adminlte"] .employee-dt {
+	--edt-radius: 0.25rem;
+	--edt-row-hover: rgba(0, 0, 0, 0.075);
+}
+
+html[data-ui-theme="adminlte"] .ui-dark .employee-dt {
+	--edt-row-hover: rgba(255, 255, 255, 0.075);
+}
+
+/* Layout rows (buttons / search / info / paging) */
+.employee-dt .dt-container .dt-layout-row {
+	margin: 0.6rem 0;
+	gap: 0.6rem;
+}
+
+.employee-dt .dt-container .dt-layout-row:first-child {
+	margin-top: 0;
+}
+
+.employee-dt .dt-container .dt-layout-row:last-child {
+	margin-bottom: 0;
+}
+
+.employee-dt .dt-container .dt-layout-cell.dt-layout-start,
+.employee-dt .dt-container .dt-layout-cell.dt-layout-end {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.75rem;
+}
+
+.employee-dt .dt-container,
+.employee-dt .dt-container .dt-info,
+.employee-dt .dt-container .dt-length,
+.employee-dt .dt-container .dt-search {
+	color: var(--edt-muted);
+}
+
+/* Inputs */
+.employee-dt .dt-container .dt-input {
+	border: 1px solid var(--edt-border);
+	border-radius: var(--edt-radius);
+	background-color: var(--edt-input-bg);
+	color: var(--edt-strong);
+	padding: 0.4rem 0.7rem;
+	outline: none;
+	transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.employee-dt .dt-container .dt-search .dt-input {
+	min-width: 15rem;
+	margin-left: 0;
+}
+
+.employee-dt .dt-container .dt-input:focus {
+	border-color: var(--edt-accent);
+	box-shadow: 0 0 0 3px color-mix(in oklab, var(--edt-accent) 20%, transparent);
+}
+
+.employee-dt .dt-container select.dt-input option {
+	background: var(--edt-input-bg);
+	color: var(--edt-strong);
+}
+
+/* Buttons */
+.employee-dt div.dt-buttons {
+	display: inline-flex;
+	flex-wrap: wrap;
+	gap: 0.35rem;
+}
+
+.employee-dt div.dt-buttons > .dt-button,
+.employee-dt div.dt-buttons > div.dt-button-split .dt-button {
+	margin: 0;
+	padding: 0.4rem 0.8rem;
+	border: 1px solid var(--edt-border);
+	border-radius: var(--edt-radius);
+	background: var(--edt-input-bg);
+	color: var(--edt-text);
+	font-size: 0.8125rem;
+	font-weight: 500;
+	box-shadow: none;
+	transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.employee-dt div.dt-buttons > .dt-button:hover:not(.disabled) {
+	background: var(--edt-accent);
+	border-color: var(--edt-accent);
+	color: #fff;
+}
+
+.employee-dt div.dt-buttons > .dt-button:active:not(.disabled),
+.employee-dt div.dt-buttons > .dt-button:focus-visible:not(.disabled) {
+	background: var(--edt-accent-hover);
+	border-color: var(--edt-accent-hover);
+	color: #fff;
+	text-shadow: none;
+	outline: none;
+}
+
+/* Column visibility pop-up */
+div.dt-button-collection {
+	border-radius: 0.6rem;
+	border: 1px solid var(--color-slate-200);
+	box-shadow: 0 10px 30px rgba(15, 23, 42, 0.15);
+	padding: 0.4rem;
+}
+
+div.dt-button-collection .dt-button {
+	border-radius: 0.4rem;
+	font-size: 0.85rem;
+}
+
+div.dt-button-collection .dt-button.dt-button-active {
+	background: color-mix(in oklab, var(--color-emerald-600) 12%, transparent);
+}
+
+div.dt-button-collection .dt-button.dt-button-active::after {
+	color: var(--color-emerald-600);
+}
+
+/* Table */
+.employee-dt table.dataTable {
+	width: 100% !important;
+	border-collapse: separate;
+	border-spacing: 0;
+	border: 1px solid var(--edt-border);
+	border-radius: var(--edt-radius);
+	overflow: hidden;
+	color: var(--edt-text);
+}
+
+.employee-dt table.dataTable > thead > tr > th {
+	background: var(--edt-head-bg);
+	color: var(--edt-muted);
+	font-size: 0.72rem;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	border-bottom: 1px solid var(--edt-border);
+	padding: 0.7rem 0.75rem;
+	white-space: nowrap;
+}
+
+.employee-dt table.dataTable > thead > tr > th.dt-ordering-asc,
+.employee-dt table.dataTable > thead > tr > th.dt-ordering-desc {
+	color: var(--edt-strong);
+}
+
+.employee-dt table.dataTable > tbody > tr > td {
+	border-top: 1px solid var(--edt-border);
+	padding: 0.6rem 0.75rem;
+	vertical-align: middle;
+	background: transparent;
+	box-shadow: none;
+}
+
+.employee-dt table.dataTable > tbody > tr:first-child > td {
+	border-top: 0;
+}
+
+.employee-dt table.dataTable.display > tbody > tr > *,
+.employee-dt table.dataTable.display > tbody > tr.odd > *,
+.employee-dt table.dataTable.display > tbody > tr > .sorting_1,
+.employee-dt table.dataTable.display > tbody > tr.odd > .sorting_1,
+.employee-dt table.dataTable.display > tbody > tr.even > .sorting_1 {
+	box-shadow: none;
+}
+
+.employee-dt table.dataTable.display > tbody > tr:hover > * {
+	box-shadow: inset 0 0 0 9999px var(--edt-row-hover);
+}
+
+.employee-dt table.dataTable td.dt-empty {
+	padding: 2rem 1rem;
+	color: var(--edt-muted);
+}
+
+/* Row groups (departments) */
+.employee-dt table.dataTable tr.dtrg-group > th,
+.employee-dt table.dataTable tr.dtrg-group > td,
+.employee-dt table.dataTable tr.dtrg-group.dtrg-level-0 > th,
+.employee-dt table.dataTable tr.dtrg-group.dtrg-level-0 > td {
+	background: var(--edt-group-bg);
+	color: var(--edt-strong);
+	border-top: 1px solid var(--edt-border);
+	border-bottom: 1px solid var(--edt-border);
+	padding: 0.55rem 0.75rem;
+	font-weight: 600;
+	box-shadow: inset 3px 0 0 var(--edt-accent);
+}
+
+.employee-dt table.dataTable tr.dtrg-group:first-child > th,
+.employee-dt table.dataTable tr.dtrg-group:first-child > td {
+	border-top: 0;
+}
+
+.employee-dt .dtrg-title {
+	font-size: 0.9rem;
+}
+
+.employee-dt .dtrg-count {
+	margin-left: 0.6rem;
+	padding: 0.1rem 0.55rem;
+	border-radius: 999px;
+	background: color-mix(in oklab, var(--edt-accent) 14%, transparent);
+	color: var(--edt-accent);
+	font-size: 0.72rem;
+	font-weight: 600;
+}
+
+.ui-dark .employee-dt .dtrg-count {
+	color: var(--color-emerald-300);
+}
+
+/* Paging */
+.employee-dt .dt-container .dt-paging .dt-paging-button {
+	min-width: 2.1rem;
+	margin-left: 0.2rem;
+	padding: 0.35rem 0.7rem;
+	border: 1px solid var(--edt-border) !important;
+	border-radius: var(--edt-radius);
+	background: var(--edt-input-bg) !important;
+	color: var(--edt-text) !important;
+}
+
+.employee-dt .dt-container .dt-paging .dt-paging-button:hover:not(.disabled) {
+	border-color: var(--edt-accent) !important;
+	color: var(--edt-accent) !important;
+}
+
+.employee-dt .dt-container .dt-paging .dt-paging-button.current,
+.employee-dt .dt-container .dt-paging .dt-paging-button.current:hover {
+	background: var(--edt-accent) !important;
+	border-color: var(--edt-accent) !important;
+	color: #fff !important;
+}
+
+.employee-dt .dt-container .dt-paging .dt-paging-button.disabled,
+.employee-dt .dt-container .dt-paging .dt-paging-button.disabled:hover {
+	opacity: 0.45;
+	color: var(--edt-muted) !important;
+}
+
+/* Cell content helpers */
+.employee-dt .dt-person {
+	display: flex;
+	align-items: center;
+	gap: 0.65rem;
+	min-width: 12rem;
+}
+
+.employee-dt .dt-avatar {
+	display: inline-flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	width: 2.1rem;
+	height: 2.1rem;
+	border-radius: 999px;
+	object-fit: cover;
+	border: 1px solid var(--edt-border);
+}
+
+.employee-dt .dt-avatar--initials {
+	background: color-mix(in oklab, var(--edt-accent) 14%, transparent);
+	color: var(--edt-accent);
+	font-size: 0.75rem;
+	font-weight: 700;
+}
+
+.ui-dark .employee-dt .dt-avatar--initials {
+	color: var(--color-emerald-300);
+}
+
+.employee-dt .dt-person__text {
+	display: flex;
+	min-width: 0;
+	flex-direction: column;
+	line-height: 1.25;
+}
+
+.employee-dt .dt-person__name {
+	color: var(--edt-strong);
+	font-weight: 600;
+}
+
+.employee-dt .dt-person__email {
+	color: var(--edt-muted);
+	font-size: 0.78rem;
+}
+
+.employee-dt .dt-muted {
+	color: var(--edt-muted);
+}
+
+.employee-dt .dt-mono {
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	font-size: 0.8rem;
+	color: var(--edt-strong);
+}
+
+.employee-dt .dt-badge {
+	display: inline-flex;
+	align-items: center;
+	padding: 0.12rem 0.55rem;
+	border-radius: 999px;
+	font-size: 0.72rem;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+html[data-ui-theme="adminlte"] .employee-dt .dt-badge {
+	border-radius: 0.25rem;
+}
+
+.employee-dt .dt-badge--success { background: var(--color-green-100); color: var(--color-green-800); }
+.employee-dt .dt-badge--info { background: var(--color-blue-100); color: var(--color-blue-800); }
+.employee-dt .dt-badge--warning { background: var(--color-amber-100); color: var(--color-amber-800); }
+.employee-dt .dt-badge--primary { background: var(--color-emerald-100); color: var(--color-emerald-800); }
+.employee-dt .dt-badge--neutral { background: var(--color-slate-100); color: var(--color-slate-700); }
+
+.ui-dark .employee-dt .dt-badge--success { background: color-mix(in oklab, var(--color-green-500) 18%, transparent); color: var(--color-green-300); }
+.ui-dark .employee-dt .dt-badge--info { background: color-mix(in oklab, var(--color-blue-500) 18%, transparent); color: var(--color-blue-300); }
+.ui-dark .employee-dt .dt-badge--warning { background: color-mix(in oklab, var(--color-amber-500) 18%, transparent); color: var(--color-amber-300); }
+.ui-dark .employee-dt .dt-badge--primary { background: color-mix(in oklab, var(--color-emerald-500) 18%, transparent); color: var(--color-emerald-300); }
+.ui-dark .employee-dt .dt-badge--neutral { background: var(--color-slate-700); color: var(--color-slate-200); }
+
+.employee-dt .dt-status {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4rem;
+	font-size: 0.8rem;
+	font-weight: 600;
+}
+
+.employee-dt .dt-status__dot {
+	width: 0.5rem;
+	height: 0.5rem;
+	border-radius: 999px;
+	background: currentColor;
+}
+
+.employee-dt .dt-status--success { color: var(--color-green-600); }
+.employee-dt .dt-status--warning { color: var(--color-amber-600); }
+.employee-dt .dt-status--danger { color: var(--color-red-600); }
+
+.ui-dark .employee-dt .dt-status--success { color: var(--color-green-400); }
+.ui-dark .employee-dt .dt-status--warning { color: var(--color-amber-400); }
+.ui-dark .employee-dt .dt-status--danger { color: var(--color-red-400); }
+
+/* Horizontal scroll on narrow screens */
+.employee-dt .dt-layout-table > .dt-layout-cell {
+	overflow-x: auto;
+}
+
+@media (max-width: 640px) {
+	.employee-dt .dt-container .dt-search .dt-input {
+		min-width: 0;
+		width: 100%;
+	}
+}
+
+/* Responsive extension: expand control + collapsed column details */
+.employee-dt table.dataTable.dtr-inline.collapsed > tbody > tr > td.dtr-control::before,
+.employee-dt table.dataTable.dtr-inline.collapsed > tbody > tr > th.dtr-control::before {
+	border-left-color: var(--edt-accent);
+	color: var(--edt-accent);
+	margin-right: 0.6rem;
+}
+
+.employee-dt table.dataTable > tbody > tr.child > td.child {
+	background: var(--edt-head-bg);
+	padding: 0.5rem 0.9rem;
+}
+
+.employee-dt table.dataTable > tbody > tr.child ul.dtr-details {
+	width: 100%;
+}
+
+.employee-dt table.dataTable > tbody > tr.child ul.dtr-details > li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.75rem;
+	border-bottom: 1px solid var(--edt-border);
+	padding: 0.45rem 0;
+}
+
+.employee-dt table.dataTable > tbody > tr.child ul.dtr-details > li:last-child {
+	border-bottom: 0;
+}
+
+.employee-dt table.dataTable > tbody > tr.child span.dtr-title {
+	min-width: 7rem;
+	color: var(--edt-muted);
+	font-size: 0.72rem;
+	font-weight: 700;
+	letter-spacing: 0.05em;
+	text-transform: uppercase;
+}
+
+/* ---- Salary grade cell + row action ------------------------------------ */
+.employee-dt .dt-sg {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+.employee-dt .dt-sg__label {
+  font-weight: 600;
+  color: var(--edt-strong);
+}
+.employee-dt .dt-sg__step {
+  font-weight: 500;
+  color: var(--color-slate-500);
+}
+.employee-dt .dt-sg__amount {
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-emerald-700);
+}
+.ui-dark .employee-dt .dt-sg__step { color: var(--color-slate-400); }
+.ui-dark .employee-dt .dt-sg__amount { color: var(--color-emerald-300); }
+
+.employee-dt td.dt-actions-cell { text-align: right; }
+.employee-dt .dt-action-group { display: inline-flex; gap: 0.375rem; }
+
+/* Official time cell */
+.employee-dt .dt-ot {
+  display: inline-flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.employee-dt .dt-ot__days {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-weight: 600;
+  color: var(--edt-strong);
+}
+.employee-dt .dt-ot__hours {
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-slate-500);
+}
+.employee-dt .dt-ot__source {
+  font-size: 0.6875rem;
+  font-weight: 500;
+  color: var(--color-slate-400);
+}
+.employee-dt .dt-ot__source--employee { color: var(--color-violet-600); }
+.employee-dt .dt-ot__source--office { color: var(--color-sky-600); }
+.ui-dark .employee-dt .dt-ot__hours { color: var(--color-slate-400); }
+.ui-dark .employee-dt .dt-ot__source--employee { color: var(--color-violet-300); }
+.ui-dark .employee-dt .dt-ot__source--office { color: var(--color-sky-300); }
+.employee-dt .dt-action-btn {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--color-emerald-600);
+  border-radius: 0.5rem;
+  padding: 0.25rem 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-emerald-700);
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s, color 0.15s;
+}
+.employee-dt .dt-action-btn:hover,
+.employee-dt .dt-action-btn:focus-visible {
+  background: var(--color-emerald-600);
+  color: #fff;
+  outline: none;
+}
+.ui-dark .employee-dt .dt-action-btn {
+  border-color: var(--color-emerald-500);
+  color: var(--color-emerald-300);
+}
+.ui-dark .employee-dt .dt-action-btn:hover,
+.ui-dark .employee-dt .dt-action-btn:focus-visible {
+  background: var(--color-emerald-600);
+  color: #fff;
+}
+html[data-ui-theme="adminlte"] .employee-dt .dt-action-btn { border-radius: 0.25rem; }
+
+/* ---- Salary schedule matrix ------------------------------------------- */
+.employee-dt td.dt-money,
+.employee-dt th.dt-money { text-align: right; font-variant-numeric: tabular-nums; }
+.employee-dt td.dt-sg-grade { font-weight: 700; }
+.employee-dt tr.sg-row-highlight td { background: color-mix(in oklab, var(--color-emerald-500) 10%, transparent); }
+.employee-dt td.sg-cell-highlight {
+  background: var(--color-emerald-600) !important;
+  color: #fff;
+  font-weight: 700;
+}

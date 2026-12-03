@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
@@ -8,9 +9,16 @@ import StaffDashboard from "./pages/StaffDashboard";
 import Settings from "./pages/Settings";
 import AttendanceRecords from "./pages/AttendanceRecords";
 import AdminForecasting from "./pages/AdminForecasting";
-import AccountingManagement from "./pages/AccountingManagement";
 import LeaveManagement from "./pages/LeaveManagement";
 import ProtectedRoute from "./components/ProtectedRoute";
+import PageSkeleton from "./components/PageSkeleton";
+
+// DataTables (+ export plugins) is only loaded when the Employees page is opened.
+const EmployeeDirectory = lazy(() => import("./pages/EmployeeDirectory"));
+const SalarySchedule = lazy(() => import("./pages/SalarySchedule"));
+const OfficialTime = lazy(() => import("./pages/OfficialTime"));
+const AccountingManagement = lazy(() => import("./pages/AccountingManagement"));
+const prefersDark = () => (localStorage.getItem("theme") || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
 
 export default function App() {
 
@@ -44,6 +52,36 @@ export default function App() {
           element={(
             <ProtectedRoute allowedRoles={["admin", "hr"]}>
               <AdminUsers />
+            </ProtectedRoute>
+          )}
+        />
+        <Route
+          path="/employees"
+          element={(
+            <ProtectedRoute allowedRoles={["admin", "hr"]}>
+              <Suspense fallback={<PageSkeleton dark={prefersDark()} type="dashboard" />}>
+                <EmployeeDirectory />
+              </Suspense>
+            </ProtectedRoute>
+          )}
+        />
+        <Route
+          path="/salary-grades"
+          element={(
+            <ProtectedRoute allowedRoles={["admin", "hr", "accounting"]}>
+              <Suspense fallback={<PageSkeleton dark={prefersDark()} type="dashboard" />}>
+                <SalarySchedule />
+              </Suspense>
+            </ProtectedRoute>
+          )}
+        />
+        <Route
+          path="/official-time"
+          element={(
+            <ProtectedRoute allowedRoles={["admin", "hr"]}>
+              <Suspense fallback={<PageSkeleton dark={prefersDark()} type="dashboard" />}>
+                <OfficialTime />
+              </Suspense>
             </ProtectedRoute>
           )}
         />
@@ -83,7 +121,9 @@ export default function App() {
           path="/accounting"
           element={(
             <ProtectedRoute allowedRoles={["admin", "accounting"]}>
-              <AccountingManagement />
+              <Suspense fallback={<PageSkeleton dark={prefersDark()} type="dashboard" />}>
+                <AccountingManagement />
+              </Suspense>
             </ProtectedRoute>
           )}
         />

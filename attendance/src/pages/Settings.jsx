@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { AlertCircle, CheckCircle, Loader, UserCircle, Moon, Sun, Save, KeyRound, Menu, X, LogOut, ShieldCheck, ChevronDown } from "lucide-react";
+import { AlertCircle, CheckCircle, Loader, UserCircle, Moon, Sun, Save, KeyRound, Menu, X, LogOut } from "lucide-react";
 import PageSkeleton from "../components/PageSkeleton";
 import SidebarBranding from "../components/SidebarBranding";
-import { getSidebarNavigation } from "../components/sidebarNavigation";
+import SidebarNav from "../components/SidebarNav";
 import { clearAuthSession, getAuthToken, getAuthUserFromToken } from "../utils/authSession";
 import { getNetworkBasedSkeletonDelay, wait } from "../utils/networkSkeleton";
+import ThemeSettingsCard from "../components/ThemeSettingsCard";
+
+const DeductionSettingsCard = lazy(() => import("../components/DeductionSettingsCard"));
 
 const OFFICE_OPTIONS = [
   "tourism",
@@ -114,7 +117,6 @@ export default function Settings() {
     return window.matchMedia("(prefers-color-scheme: dark)").matches;
   });
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const navItems = getSidebarNavigation(role);
 
   const [loadingProfile, setLoadingProfile] = useState(true);
 
@@ -345,7 +347,7 @@ export default function Settings() {
 
   return (
     <div
-      className={`min-h-screen p-3 md:p-4 ${
+      className={`ui-shell ${isDarkMode ? "ui-dark" : ""} min-h-screen p-3 md:p-4 ${
         isDarkMode
           ? "bg-gradient-to-br from-emerald-950 via-slate-900 to-emerald-900"
           : "bg-gradient-to-br from-emerald-50 via-white to-amber-50"
@@ -354,39 +356,26 @@ export default function Settings() {
       {isSidebarOpen && (
         <div className="fixed inset-0 z-50 md:hidden">
           <button type="button" aria-label="Close navigation" className="absolute inset-0 bg-slate-950/50" onClick={() => setIsSidebarOpen(false)} />
-          <aside className={`absolute inset-y-0 left-0 flex w-80 max-w-[88vw] flex-col overflow-y-auto border-r p-4 shadow-2xl ${isDarkMode ? "border-slate-700 bg-slate-900" : "border-slate-200 bg-white"}`}>
+          <aside className={`ui-sidebar absolute inset-y-0 left-0 flex w-80 max-w-[88vw] flex-col overflow-y-auto border-r p-4 shadow-2xl ${isDarkMode ? "border-slate-700 bg-slate-900" : "border-slate-200 bg-white"}`}>
             <SidebarBranding dark={isDarkMode} accent="emerald" />
-            <div className="mt-4 rounded-2xl bg-gradient-to-br from-emerald-600 via-emerald-700 to-teal-700 p-3 text-white">
-              <div className="flex items-center justify-between"><div><p className="text-[10px] font-semibold uppercase tracking-[0.24em] text-emerald-100">Workspace</p><h2 className="mt-0.5 font-bold">{role === "admin" ? "Admin Menu" : "Staff Menu"}</h2></div><button type="button" onClick={() => setIsSidebarOpen(false)} aria-label="Close menu" className="rounded-lg border border-white/20 p-1.5"><X className="h-4 w-4" /></button></div>
-              <p className="mt-1 text-xs text-emerald-100">Attendance and payroll tools</p>
+            <div className="mb-2 mt-4 flex items-center justify-between">
+              <p className={`text-xs font-semibold uppercase tracking-[0.2em] ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>Menu</p>
+              <button type="button" onClick={() => setIsSidebarOpen(false)} aria-label="Close menu" className={`rounded-lg border p-1.5 ${isDarkMode ? "border-slate-700 text-slate-200" : "border-slate-300 text-slate-700"}`}><X className="h-4 w-4" /></button>
             </div>
-            <p className={`mt-3 px-2 text-[10px] font-semibold uppercase tracking-[0.2em] ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>Role</p>
-            <div className={`mt-1 flex items-center gap-2 rounded-full border px-3 py-2 ${isDarkMode ? "border-slate-700 bg-slate-800 text-slate-100" : "border-slate-200 bg-slate-100 text-slate-800"}`}><ShieldCheck className="h-4 w-4 text-emerald-500" /><span className="flex-1 text-sm font-semibold capitalize">{role}</span><ChevronDown className="h-4 w-4 text-slate-500" /></div>
-            <nav className="mt-4 flex-1 space-y-2">
-              {navItems.map((item) => { const Icon = item.icon; const active = item.to === "/settings"; return <Link key={item.to} to={item.to} onClick={() => setIsSidebarOpen(false)} className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-medium transition-colors ${active ? "border-emerald-600 bg-emerald-600 text-white shadow-lg shadow-emerald-600/20" : isDarkMode ? "border-slate-800 text-slate-200 hover:bg-slate-800" : "border-slate-200 text-slate-700 hover:bg-emerald-50"}`}><Icon className="h-4 w-4" />{item.label}</Link>; })}
-            </nav>
+            <SidebarNav role={role} isDarkMode={isDarkMode} onNavigate={() => setIsSidebarOpen(false)} className="flex-1" />
             <button type="button" onClick={handleLogout} className={`mt-4 inline-flex items-center justify-center gap-2 rounded-xl border-t px-4 py-3 text-sm font-semibold ${isDarkMode ? "border-slate-700 text-slate-200" : "border-slate-200 text-slate-700"}`}><LogOut className="h-4 w-4" />Logout</button>
           </aside>
         </div>
       )}
 
-      <div className="mx-auto grid max-w-7xl grid-cols-1 items-start gap-4 md:grid-cols-[288px_minmax(0,1fr)]">
-        <aside className={`sticky top-4 hidden h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)] self-start overflow-y-auto rounded-3xl border shadow-sm md:block ${isDarkMode ? "border-slate-700 bg-slate-900" : "border-slate-200 bg-white"}`}>
-          <div className={`border-b px-4 py-5 ${isDarkMode ? "border-slate-800 bg-gradient-to-br from-emerald-950 to-slate-900" : "border-slate-200 bg-gradient-to-br from-emerald-50 via-white to-amber-50"}`}>
+      <div className="ui-layout mx-auto grid max-w-7xl grid-cols-1 items-start gap-4 md:grid-cols-[288px_minmax(0,1fr)]">
+        <aside className={`ui-sidebar sticky top-4 hidden h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)] self-start overflow-y-auto rounded-3xl border shadow-sm md:block ${isDarkMode ? "border-slate-700 bg-slate-900" : "border-slate-200 bg-white"}`}>
+          <div className={`border-b px-4 py-4 ${isDarkMode ? "border-slate-800 bg-gradient-to-br from-emerald-950 to-slate-900" : "border-slate-200 bg-gradient-to-br from-emerald-50 via-white to-amber-50"}`}>
             <SidebarBranding dark={isDarkMode} accent="emerald" />
-            <div className="mt-4 rounded-2xl bg-gradient-to-br from-emerald-600 via-emerald-700 to-teal-700 p-3 text-white">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.24em] text-emerald-100">Workspace</p>
-              <h2 className="mt-0.5 font-bold">{role === "admin" ? "Admin Menu" : "Staff Menu"}</h2>
-              <p className="mt-1 text-xs text-emerald-100">Attendance and payroll tools</p>
-            </div>
-            <p className={`mt-3 px-2 text-[10px] font-semibold uppercase tracking-[0.2em] ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>Role</p>
-            <div className={`mt-1 flex items-center gap-2 rounded-full border px-3 py-2 ${isDarkMode ? "border-slate-700 bg-slate-800 text-slate-100" : "border-slate-200 bg-slate-100 text-slate-800"}`}><ShieldCheck className="h-4 w-4 text-emerald-500" /><span className="flex-1 text-sm font-semibold capitalize">{role}</span><ChevronDown className="h-4 w-4 text-slate-500" /></div>
           </div>
-          <div className="flex min-h-[calc(100%-21rem)] flex-col p-4">
-            <nav className="flex-1 space-y-2">
-              {navItems.map((item) => { const Icon = item.icon; const active = item.to === "/settings"; return <Link key={item.to} to={item.to} className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-medium transition-colors ${active ? "border-emerald-600 bg-emerald-600 text-white shadow-lg shadow-emerald-600/20" : isDarkMode ? "border-slate-800 text-slate-200 hover:bg-slate-800" : "border-slate-200 text-slate-700 hover:bg-emerald-50"}`}><Icon className="h-4 w-4" />{item.label}</Link>; })}
-            </nav>
-            <button type="button" onClick={handleLogout} className={`mt-4 inline-flex items-center justify-center gap-2 rounded-xl border-t px-4 py-3 text-sm font-semibold ${isDarkMode ? "border-slate-700 text-slate-200" : "border-slate-200 text-slate-700"}`}><LogOut className="h-4 w-4" />Logout</button>
+          <div className="flex flex-col px-4 pb-3 pt-3">
+            <SidebarNav role={role} isDarkMode={isDarkMode} className="flex-1" />
+            <button type="button" onClick={handleLogout} className={`mt-2 inline-flex items-center justify-center gap-2 rounded-xl border-t px-4 py-2.5 text-sm font-semibold ${isDarkMode ? "border-slate-700 text-slate-200" : "border-slate-200 text-slate-700"}`}><LogOut className="h-4 w-4" />Logout</button>
           </div>
         </aside>
 
@@ -653,6 +642,16 @@ export default function Settings() {
             </form>
           </div>
         </div>
+
+        {role === "admin" && <ThemeSettingsCard dark={isDarkMode} token={token} />}
+
+        {["admin", "hr", "accounting"].includes(role) && (
+          <div id="government-deductions" className="scroll-mt-24">
+            <Suspense fallback={<div className={`rounded-2xl border p-6 text-sm ${isDarkMode ? "border-slate-700 bg-slate-800 text-slate-400" : "border-slate-200 bg-white text-slate-500"}`}>Loading government deduction settings…</div>}>
+              <DeductionSettingsCard dark={isDarkMode} token={token} />
+            </Suspense>
+          </div>
+        )}
       </div>
       </div>
     </div>

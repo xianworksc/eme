@@ -6,6 +6,11 @@ import Message from "../models/Message.js";
 import AttendanceRecord from "../models/AttendanceRecord.js";
 import LeaveRecord from "../models/LeaveRecord.js";
 import { getShiftStartMinutes } from "../utils/attendanceSummary.js";
+import SalaryProfile from "../models/SalaryProfile.js";
+import { lookupMonthlySalary, parseSalaryGrade, parseSalaryStep, getStepCount } from "../utils/salarySchedule.js";
+import { getSalaryScheduleSettings, SALARY_GRADE_CATEGORIES } from "../utils/salaryGradeService.js";
+import { isWorkDay, officialTimePayload } from "../utils/officialTime.js";
+import { getOfficialTimeConfig, resolveUserOfficialTime } from "../utils/officialTimeService.js";
 
 const ASSIGNABLE_ROLES = ["admin", "staff", "hr", "accounting"];
 const WEEKDAY_LABELS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -189,11 +194,6 @@ const addUtcDays = (date, days) => {
   const next = new Date(date.getTime());
   next.setUTCDate(next.getUTCDate() + days);
   return next;
-};
-
-const isWeekdayUtc = (date) => {
-  const day = date.getUTCDay();
-  return day >= 1 && day <= 5;
 };
 
 const sigmoid = (value) => 1 / (1 + Math.exp(-Math.max(-35, Math.min(35, value))));
@@ -605,6 +605,83 @@ export const updateUserFlexiTime = async (req, res) => {
   }
 };
 
+/**
+ * PUT /api/admin/users/:id/salary-grade  (admin or HR of the same office)
+ * Body: { salaryGrade: 1-33, salaryStep: 1-8 }  — send nulls to clear.
+ */
+export const updateUserSalaryGrade = async (req, res) => {
+  try {
+    const user = await User.findByPk(req.params.id);
+
+    if (!user) {
+      return res.status(404).json({ message: "User not found." });
+    }
+
+    if (!canManageUser(req.user, user)) {
+      return res.status(403).json({ message: "You can only manage employees within your campus." });
+    }
+
+    const rawGrade = req.body?.salaryGrade;
+    const rawStep = req.body?.salaryStep;
+    const clearing = (rawGrade === null || rawGrade === "") && (rawStep === null || rawStep === "" || rawStep === undefined);
+
+    let salaryGrade = null;
+    let salaryStep = null;
+
+    if (!clearing) {
+      salaryGrade = parseSalaryGrade(rawGrade);
+      if (!salaryGrade) {
+        return res.status(400).json({ message: "Salary grade must be between 1 and 33." });
+      }
+
+      salaryStep = parseSalaryStep(rawStep ?? 1, salaryGrade);
+      if (!salaryStep) {
+        return res.status(400).json({
+          message: `Step must be between 1 and ${getStepCount(salaryGrade)} for SG-${salaryGrade}.`
+        });
+      }
+    }
+
+    user.salaryGrade = salaryGrade;
+    user.salaryStep = salaryStep;
+    user.salaryGradeUpdatedAt = new Date();
+    user.salaryGradeUpdatedBy = req.user?.id || null;
+    await user.save();
+
+    const settings = await getSalaryScheduleSettings();
+    const salary = salaryGrade ? lookupMonthlySalary({ grade: salaryGrade, step: salaryStep, settings }) : null;
+
+    // Keep the accounting salary profile in sync so payroll shows the same rate.
+    let profileSynced = false;
+    const biometricId = String(user.employeeBiometricId || "").trim();
+    if (biometricId && salary) {
+      const profile = await SalaryProfile.findOne({ where: { employeeBiometricId: biometricId } });
+      if (profile && SALARY_GRADE_CATEGORIES.includes(profile.employeeCategory)) {
+        profile.salaryGrade = salary.label;
+        profile.salaryGradeAmount = salary.monthlySalary;
+        await profile.save();
+        profileSynced = true;
+      }
+    }
+
+    return res.json({
+      message: salary
+        ? `${user.CompleteName} is now ${salary.label} (₱${salary.monthlySalary.toLocaleString("en-PH")}/month).`
+        : `Salary grade cleared for ${user.CompleteName}.`,
+      user: {
+        id: user.id,
+        salaryGrade: user.salaryGrade,
+        salaryStep: user.salaryStep,
+        salaryGradeUpdatedAt: user.salaryGradeUpdatedAt
+      },
+      salary,
+      profileSynced
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+};
+
 export const importUsersFromCsv = async (req, res) => {
   try {
     if (!req.file) {
@@ -777,7 +854,7 @@ export const getNextAbsenceForecast = async (req, res) => {
 
     const users = await User.findAll({
       where: userWhere,
-      attributes: ["id", "CompleteName", "email", "campus", "role", "employeeBiometricId"],
+      attributes: ["id", "CompleteName", "email", "campus", "role", "employeeBiometricId", "officialTime"],
       order: [["CompleteName", "ASC"]]
     });
 
@@ -848,6 +925,7 @@ export const getNextAbsenceForecast = async (req, res) => {
       }
     });
 
+    const officialTimeConfig = await getOfficialTimeConfig();
     const userById = new Map(users.map((user) => [Number(user.id), user]));
     const userIdByBiometric = new Map(
       users
@@ -886,6 +964,9 @@ export const getNextAbsenceForecast = async (req, res) => {
     });
 
     const forecasts = users.map((user) => {
+      // Rest days of the employee's official time are not expected workdays.
+      const officialTime = resolveUserOfficialTime(user, officialTimeConfig).schedule;
+      const isWorkdayUtc = (date) => isWorkDay(officialTime, date);
       const userId = Number(user.id);
       const attendanceSet = attendanceByUserId.get(userId) || new Set();
       const approvedLeaveDates = approvedLeaveByUserId.get(userId) || new Set();
@@ -942,7 +1023,7 @@ export const getNextAbsenceForecast = async (req, res) => {
       let dayCounter = 0;
 
       for (let cursor = new Date(analysisStartUtc.getTime()); cursor <= yesterdayUtc; cursor = addUtcDays(cursor, 1)) {
-        if (!isWeekdayUtc(cursor)) {
+        if (!isWorkdayUtc(cursor)) {
           continue;
         }
 
@@ -989,7 +1070,7 @@ export const getNextAbsenceForecast = async (req, res) => {
         for (let step = 1; step <= 30; step += 1) {
           const candidate = addUtcDays(todayUtc, step);
 
-          if (!isWeekdayUtc(candidate) || approvedLeaveDates.has(formatUtcDateOnly(candidate))) {
+          if (!isWorkdayUtc(candidate) || approvedLeaveDates.has(formatUtcDateOnly(candidate))) {
             continue;
           }
 
@@ -1054,5 +1135,121 @@ export const getNextAbsenceForecast = async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+};
+
+const EMPLOYEE_CATEGORY_LABELS = {
+  regular: "Regular",
+  cos: "Contract of Service",
+  job_order: "Job Order"
+};
+
+/**
+ * GET /api/admin/employees
+ * Employee directory used by the "Employees" page (DataTable grouped by
+ * department). Admins see every employee; HR sees non-admin employees of
+ * their own department/office (same scoping as the user list).
+ */
+const buildSalaryGradeFields = (payload, settings) => {
+  const salary = payload.salaryGrade && payload.salaryStep
+    ? lookupMonthlySalary({ grade: payload.salaryGrade, step: payload.salaryStep, settings })
+    : null;
+
+  return {
+    salaryGrade: salary?.salaryGrade ?? null,
+    salaryStep: salary?.salaryStep ?? null,
+    salaryGradeLabel: salary?.label ?? null,
+    monthlySalary: salary?.monthlySalary ?? null,
+    salaryTranche: salary?.tranche ?? null,
+    salaryGradeUpdatedAt: payload.salaryGradeUpdatedAt || null
+  };
+};
+
+export const getEmployeeDirectory = async (req, res) => {
+  try {
+    const requesterRole = String(req.user?.role || "").trim().toLowerCase();
+    const requesterCampus = normalizeCampus(req.user?.campus);
+    const usersWhere = {};
+
+    if (requesterRole === "hr") {
+      usersWhere.role = { [Op.ne]: "admin" };
+      usersWhere[Op.and] = [
+        where(fn("LOWER", col("campus")), requesterCampus || "__invalid__")
+      ];
+    }
+
+    const rawUsers = await User.findAll({
+      where: usersWhere,
+      attributes: [
+        "id",
+        "CompleteName",
+        "email",
+        "employeeBiometricId",
+        "contactNumber",
+        "department",
+        "position",
+        "employeeCategory",
+        "shiftSchedule",
+        "flexiTime",
+        "campus",
+        "college",
+        "role",
+        "verified",
+        "isBanned",
+        "profilePicturePath",
+        "salaryGrade",
+        "salaryStep",
+        "salaryGradeUpdatedAt",
+        "officialTime"
+      ],
+      order: [["CompleteName", "ASC"]]
+    });
+
+    const salarySettings = await getSalaryScheduleSettings();
+    const officialTimeConfig = await getOfficialTimeConfig();
+
+    const employees = rawUsers.map((user) => {
+      const payload = withProfilePictureUrl(req, user);
+      // "campus" is the canonical office/department used across the system
+      // (filters, HR scoping); the free-text "department" column is a fallback.
+      const department = String(payload.campus || payload.department || "").trim().toLowerCase();
+
+      return {
+        id: payload.id,
+        CompleteName: payload.CompleteName,
+        email: payload.email,
+        employeeBiometricId: payload.employeeBiometricId || null,
+        contactNumber: payload.contactNumber || null,
+        department: department || null,
+        office: payload.college || null,
+        position: payload.position || null,
+        employeeCategory: payload.employeeCategory || null,
+        employeeCategoryLabel: EMPLOYEE_CATEGORY_LABELS[payload.employeeCategory] || null,
+        shiftSchedule: payload.shiftSchedule || null,
+        flexiTime: Boolean(payload.flexiTime),
+        role: payload.role,
+        verified: Boolean(payload.verified),
+        isBanned: Boolean(payload.isBanned),
+        profilePictureUrl: payload.profilePictureUrl,
+        officialTime: officialTimePayload(resolveUserOfficialTime(payload, officialTimeConfig)),
+        ...buildSalaryGradeFields(payload, salarySettings)
+      };
+    });
+
+    const departmentCounts = employees.reduce((accumulator, employee) => {
+      const key = employee.department || "unassigned";
+      accumulator[key] = (accumulator[key] || 0) + 1;
+      return accumulator;
+    }, {});
+
+    return res.json({
+      total: employees.length,
+      departments: Object.entries(departmentCounts)
+        .map(([department, count]) => ({ department, count }))
+        .sort((a, b) => a.department.localeCompare(b.department)),
+      employees
+    });
+  } catch (err) {
+    return res.status(500).json({ message: "Failed to load employee directory.", error: err.message });
   }
 };

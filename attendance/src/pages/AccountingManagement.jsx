@@ -1,25 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import {
-  Wallet,
-  LayoutDashboard,
-  FileSpreadsheet,
-  Users,
-  BarChart3,
-  LogOut,
-  Menu,
-  X,
-  Loader,
-  Save,
-  Trash2,
-  PlusCircle,
-  AlertTriangle
-} from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { SOURCE_LABELS, describeOfficialTime, formatDuration } from "../utils/officialTime";
+import { Wallet, LogOut, Menu, X, Loader, Save, Trash2, PlusCircle, AlertTriangle } from "lucide-react";
 import PageSkeleton from "../components/PageSkeleton";
 import SidebarBranding from "../components/SidebarBranding";
-import { getSidebarNavigation } from "../components/sidebarNavigation";
+import SidebarNav from "../components/SidebarNav";
 import { clearAuthSession, getAuthToken, getAuthUserFromToken } from "../utils/authSession";
 import { getNetworkBasedSkeletonDelay } from "../utils/networkSkeleton";
+import { GovernmentDeductionBreakdown, GovernmentDeductionSettings } from "../components/GovernmentDeductions";
 
 const OFFICE_OPTIONS = [
   { value: "tourism", label: "Tourism" },
@@ -65,7 +53,6 @@ const formatMoney = (value) => {
 
 export default function AccountingManagement() {
   const navigate = useNavigate();
-  const location = useLocation();
   const API = import.meta.env.VITE_API_URL;
   const token = getAuthToken();
   const authUser = getAuthUserFromToken();
@@ -130,6 +117,8 @@ export default function AccountingManagement() {
   const [salaryPagibig, setSalaryPagibig] = useState("");
   const [salaryOtherDeduction, setSalaryOtherDeduction] = useState("");
   const [salaryAutoGovernmentDeductions, setSalaryAutoGovernmentDeductions] = useState(true);
+  const [salaryDeductionOptions, setSalaryDeductionOptions] = useState({});
+  const [deductionConfig, setDeductionConfig] = useState(null);
   const [salaryStatus, setSalaryStatus] = useState("pending");
   const [salaryOffice, setSalaryOffice] = useState(DEFAULT_OFFICE);
 
@@ -148,6 +137,7 @@ export default function AccountingManagement() {
   const [profilePagibig, setProfilePagibig] = useState("");
   const [profileOtherDeduction, setProfileOtherDeduction] = useState("");
   const [profileAutoGovernmentDeductions, setProfileAutoGovernmentDeductions] = useState(true);
+  const [profileDeductionOptions, setProfileDeductionOptions] = useState({});
   const [profileOffice, setProfileOffice] = useState(DEFAULT_OFFICE);
 
   const profileEmployeeOptions = employeeOptions.filter((employee) => (
@@ -156,7 +146,19 @@ export default function AccountingManagement() {
       : !salaryProfiles.some((profile) => profile.employeeBiometricId === employee.employeeBiometricId)
   ));
 
-  const navItems = getSidebarNavigation(role);
+  // Salary Grade + Step assigned by HR/admin (Employees page). When present,
+  // the backend prices regular/COS pay from the salary schedule, so the grade
+  // and amount fields become read-only here.
+  const assignedSalaryByBiometric = useMemo(
+    () => new Map(employeeOptions.filter((employee) => employee.assignedSalary).map((employee) => [String(employee.employeeBiometricId), employee.assignedSalary])),
+    [employeeOptions]
+  );
+  const salaryAssigned = !editingSalary && salaryCategory !== "job_order"
+    ? assignedSalaryByBiometric.get(salaryEmployeeBiometricId.trim()) || null
+    : null;
+  const profileAssigned = profileCategory !== "job_order"
+    ? assignedSalaryByBiometric.get(profileEmployeeBiometricId.trim()) || null
+    : null;
 
   const resetProfileForm = () => {
     setEditingProfile(null);
@@ -174,6 +176,7 @@ export default function AccountingManagement() {
     setProfilePagibig("");
     setProfileOtherDeduction("");
     setProfileAutoGovernmentDeductions(true);
+    setProfileDeductionOptions({});
     setProfileOffice(DEFAULT_OFFICE);
   };
 
@@ -193,6 +196,7 @@ export default function AccountingManagement() {
     setProfilePagibig(String(profile.defaultPagibigDeduction || "0"));
     setProfileOtherDeduction(String(profile.defaultOtherDeduction || "0"));
     setProfileAutoGovernmentDeductions(profile.autoGovernmentDeductions !== false);
+    setProfileDeductionOptions(profile.deductionOptions || {});
     setProfileOffice(profile.campus || DEFAULT_OFFICE);
   };
 
@@ -236,6 +240,7 @@ export default function AccountingManagement() {
     setSalaryPagibig("");
     setSalaryOtherDeduction("");
     setSalaryAutoGovernmentDeductions(true);
+    setSalaryDeductionOptions({});
     setSalaryStatus("pending");
     setSalaryOffice(DEFAULT_OFFICE);
     setSalaryPreview(null);
@@ -265,6 +270,7 @@ export default function AccountingManagement() {
     setSalaryPagibig(String(record.pagibigDeduction || "0"));
     setSalaryOtherDeduction(String(record.otherDeduction || "0"));
     setSalaryAutoGovernmentDeductions(record.autoGovernmentDeductions !== false);
+    setSalaryDeductionOptions(record.deductionOptions || {});
     setSalaryStatus(String(record.status || "pending"));
     setSalaryOffice(String(record.campus || DEFAULT_OFFICE).toLowerCase());
     setSalaryPreview({
@@ -280,6 +286,8 @@ export default function AccountingManagement() {
       pagibigDeduction: Number(record.pagibigDeduction || 0),
       otherDeduction: Number(record.otherDeduction || 0),
       autoGovernmentDeductions: record.autoGovernmentDeductions !== false,
+      deductionBreakdown: record.deductionBreakdown || null,
+      employerContribution: Number(record.employerContribution || 0),
       grossSalary: Number(record.grossSalary || 0),
       totalDeduction: Number(record.totalDeduction || 0),
       netSalary: Number(record.netSalary || 0)
@@ -356,6 +364,16 @@ export default function AccountingManagement() {
   }, [API, token, month, year, search, officeFilter]);
 
   useEffect(() => {
+    if (!token) return undefined;
+    let active = true;
+    fetch(`${API}/api/deduction-settings`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => { if (active && data?.settings) setDeductionConfig(data.settings); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [API, token]);
+
+  useEffect(() => {
     if (!salaryPreview || !salaryEmployeeBiometricId.trim() || !salaryPayPeriodStart || !salaryPayPeriodEnd) return undefined;
     let active = true;
     let refreshing = false;
@@ -388,7 +406,7 @@ export default function AccountingManagement() {
   }, [API, token, Boolean(salaryPreview), salaryEmployeeBiometricId, salaryPayPeriodStart, salaryPayPeriodEnd,
     salaryCategory, salaryGradeAmount, salaryDailyRate, salaryWorkingDays, salaryPresentDays, salaryAbsentDays,
     salaryHolidayDays, salaryAllowance, salaryOvertimeHours, salaryOvertimeRate, salaryTax, salarySss, salaryGsis,
-    salaryPhilhealth, salaryPagibig, salaryOtherDeduction, salaryAutoGovernmentDeductions]);
+    salaryPhilhealth, salaryPagibig, salaryOtherDeduction, salaryAutoGovernmentDeductions, salaryDeductionOptions]);
 
   const handleLogout = () => {
     clearAuthSession();
@@ -451,6 +469,7 @@ export default function AccountingManagement() {
       setSalaryPagibig(String(suggested.pagibigDeduction || "0"));
       setSalaryOtherDeduction(String(suggested.otherDeduction || "0"));
       setSalaryAutoGovernmentDeductions(suggested.autoGovernmentDeductions !== false);
+      setSalaryDeductionOptions(suggested.deductionOptions || {});
       setSalaryOffice(String(suggested.campus || salaryOffice));
       setSalaryPreview(data.computation ? { ...data.computation, ...(data.leavePayroll || {}) } : null);
       setSuccess("Salary fields auto-filled from profile and attendance records.");
@@ -483,8 +502,8 @@ export default function AccountingManagement() {
         employeeBiometricId: profileEmployeeBiometricId.trim(),
         employeeName: profileEmployeeName.trim(),
         employeeCategory: profileCategory,
-        salaryGrade: profileSalaryGrade,
-        salaryGradeAmount: Number(profileSalaryGradeAmount || 0),
+        salaryGrade: profileAssigned ? profileAssigned.label : profileSalaryGrade,
+        salaryGradeAmount: profileAssigned ? profileAssigned.monthlySalary : Number(profileSalaryGradeAmount || 0),
         dailyRate: Number(profileDailyRate || 0),
         defaultAllowance: Number(profileAllowance || 0),
         defaultTaxDeduction: Number(profileTax || 0),
@@ -494,6 +513,7 @@ export default function AccountingManagement() {
         defaultPagibigDeduction: Number(profilePagibig || 0),
         defaultOtherDeduction: Number(profileOtherDeduction || 0),
         autoGovernmentDeductions: profileAutoGovernmentDeductions,
+        deductionOptions: profileDeductionOptions,
         campus: profileOffice
       };
 
@@ -574,8 +594,8 @@ export default function AccountingManagement() {
       employeeName: salaryEmployeeName.trim(),
       employeeBiometricId: salaryEmployeeBiometricId.trim(),
       employeeCategory: salaryCategory,
-      salaryGrade: salaryGrade.trim(),
-      salaryGradeAmount: Number(salaryGradeAmount || 0),
+      salaryGrade: salaryAssigned ? salaryAssigned.label : salaryGrade.trim(),
+      salaryGradeAmount: salaryAssigned ? salaryAssigned.monthlySalary : Number(salaryGradeAmount || 0),
       workingDays: Number(salaryWorkingDays || 0),
       presentDays: Number(salaryPresentDays || 0),
       absentDays: Number(salaryAbsentDays || 0),
@@ -593,6 +613,7 @@ export default function AccountingManagement() {
       pagibigDeduction: Number(salaryPagibig || 0),
       otherDeduction: Number(salaryOtherDeduction || 0),
       autoGovernmentDeductions: salaryAutoGovernmentDeductions,
+      deductionOptions: salaryDeductionOptions,
       status: salaryStatus,
       campus: campusValue
     };
@@ -768,16 +789,16 @@ export default function AccountingManagement() {
   }
 
   return (
-    <div className={`min-h-screen p-3 md:p-4 ${isDarkMode ? "bg-slate-950" : "bg-slate-100"}`}>
+    <div className={`ui-shell ${isDarkMode ? "ui-dark" : ""} min-h-screen p-3 md:p-4 ${isDarkMode ? "bg-slate-950" : "bg-slate-100"}`}>
       {isSidebarOpen && (
         <div className="fixed inset-0 z-40 md:hidden">
           <div className="absolute inset-0 bg-black/50" onClick={() => setIsSidebarOpen(false)}></div>
 
-          <aside className={`absolute left-0 top-0 h-full w-80 overflow-y-auto border-r shadow-2xl ${
+          <aside className={`ui-sidebar absolute left-0 top-0 h-full w-80 overflow-y-auto border-r shadow-2xl ${
             isDarkMode ? "bg-slate-800 border-slate-700" : "bg-white border-slate-200"
           }`}>
             <div
-              className={`px-5 py-6 border-b ${
+              className={`px-4 py-4 border-b ${
                 isDarkMode ? "border-slate-800 bg-gradient-to-br from-green-950 to-slate-900" : "border-slate-200 bg-gradient-to-br from-green-50 via-white to-amber-50"
               }`}
             >
@@ -797,43 +818,12 @@ export default function AccountingManagement() {
             </div>
 
             <div className="p-4">
-            <nav className="space-y-2">
-                {navItems.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = location.pathname === item.to;
-
-                  return (
-                    <Link
-                      key={item.to}
-                      to={item.to}
-                      onClick={() => setIsSidebarOpen(false)}
-                      className={`group flex items-center gap-3 rounded-xl border px-3 py-3 transition-all ${
-                        isActive
-                          ? "border-green-600 bg-green-600 text-white shadow-lg shadow-green-600/20"
-                          : isDarkMode
-                            ? "border-slate-800 bg-slate-800/40 text-slate-200 hover:border-slate-700 hover:bg-slate-800"
-                            : "border-slate-200 bg-slate-50 text-slate-700 hover:border-green-200 hover:bg-green-50"
-                      }`}
-                    >
-                      <span className={`inline-flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
-                        isActive
-                          ? "bg-white/20"
-                          : isDarkMode
-                            ? "bg-slate-700 text-slate-200 group-hover:bg-slate-700"
-                            : "bg-white text-slate-600 group-hover:bg-green-100"
-                      }`}>
-                        <Icon className="w-4 h-4" />
-                      </span>
-                      <span className="text-sm font-medium">{item.label}</span>
-                    </Link>
-                  );
-                })}
-              </nav>
+            <SidebarNav role={role} isDarkMode={isDarkMode} onNavigate={() => setIsSidebarOpen(false)} />
 
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full mt-4 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium transition-colors"
+                className="w-full mt-3 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium transition-colors"
               >
                 <LogOut className="w-4 h-4" />
                 Logout
@@ -843,51 +833,21 @@ export default function AccountingManagement() {
         </div>
       )}
 
-      <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-[288px_minmax(0,1fr)] gap-4 items-start">
-        <aside className={`sticky top-4 hidden h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)] self-start overflow-y-auto rounded-3xl border shadow-sm md:block ${
+      <div className="ui-layout max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-[288px_minmax(0,1fr)] gap-4 items-start">
+        <aside className={`ui-sidebar sticky top-4 hidden h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)] self-start overflow-y-auto rounded-3xl border shadow-sm md:block ${
           isDarkMode ? "bg-slate-800 border-slate-700" : "bg-white border-slate-200"
         }`}>
-          <div className={`px-5 py-6 border-b ${isDarkMode ? "border-slate-800 bg-gradient-to-br from-green-950 to-slate-900" : "border-slate-200 bg-gradient-to-br from-green-50 via-white to-amber-50"}`}>
+          <div className={`px-4 py-4 border-b ${isDarkMode ? "border-slate-800 bg-gradient-to-br from-green-950 to-slate-900" : "border-slate-200 bg-gradient-to-br from-green-50 via-white to-amber-50"}`}>
             <SidebarBranding dark={isDarkMode} />
           </div>
 
           <div className="p-4">
-            <nav className="space-y-2">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = location.pathname === item.to;
-
-                return (
-                  <Link
-                    key={item.to}
-                    to={item.to}
-                    className={`group flex items-center gap-3 rounded-xl border px-3 py-3 transition-all ${
-                      isActive
-                        ? "border-green-600 bg-green-600 text-white shadow-lg shadow-green-600/20"
-                        : isDarkMode
-                          ? "border-slate-800 bg-slate-800/40 text-slate-200 hover:border-slate-700 hover:bg-slate-800"
-                          : "border-slate-200 bg-slate-50 text-slate-700 hover:border-green-200 hover:bg-green-50"
-                    }`}
-                  >
-                    <span className={`inline-flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
-                      isActive
-                        ? "bg-white/20"
-                        : isDarkMode
-                          ? "bg-slate-700 text-slate-200 group-hover:bg-slate-700"
-                          : "bg-white text-slate-600 group-hover:bg-green-100"
-                    }`}>
-                      <Icon className="w-4 h-4" />
-                    </span>
-                    <span className="text-sm font-medium">{item.label}</span>
-                  </Link>
-                );
-              })}
-            </nav>
+            <SidebarNav role={role} isDarkMode={isDarkMode} />
 
             <button
               type="button"
               onClick={handleLogout}
-              className="w-full mt-4 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium transition-colors"
+              className="w-full mt-3 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium transition-colors"
             >
               <LogOut className="w-4 h-4" />
               Logout
@@ -895,7 +855,7 @@ export default function AccountingManagement() {
           </div>
         </aside>
 
-        <main className={`rounded-2xl shadow-sm overflow-hidden border ${
+        <main className={`ui-main rounded-2xl shadow-sm overflow-hidden border ${
           isDarkMode ? "bg-slate-800 border-slate-700" : "bg-white border-slate-200"
         }`}>
           <div className="px-6 pt-4 md:hidden">
@@ -1021,6 +981,7 @@ export default function AccountingManagement() {
                             setSalaryPagibig(String(profile.defaultPagibigDeduction || "0"));
                             setSalaryOtherDeduction(String(profile.defaultOtherDeduction || "0"));
                             setSalaryAutoGovernmentDeductions(profile.autoGovernmentDeductions !== false);
+                            setSalaryDeductionOptions(profile.deductionOptions || {});
                             setSalaryOffice(profile.campus || salaryOffice);
                           }
                         }}
@@ -1092,26 +1053,35 @@ export default function AccountingManagement() {
                     ) : (
                       <input
                         type="text"
-                        value={salaryGrade}
+                        value={salaryAssigned ? salaryAssigned.label : salaryGrade}
                         onChange={(event) => setSalaryGrade(event.target.value)}
+                        readOnly={Boolean(salaryAssigned)}
                         aria-label="Salary grade"
                         placeholder="Salary grade (e.g. SG-11)"
-                        className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
+                        className={`w-full px-3 py-2 rounded-lg border text-sm ${salaryAssigned ? "cursor-not-allowed opacity-80" : ""} ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
                       />
                     )}
                   </div>
 
                   {salaryCategory !== "job_order" ? (
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={salaryGradeAmount}
-                      onChange={(event) => setSalaryGradeAmount(event.target.value)}
-                      aria-label="Salary grade amount"
-                      placeholder="Salary grade amount"
-                      className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
-                    />
+                    <>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={salaryAssigned ? String(salaryAssigned.monthlySalary) : salaryGradeAmount}
+                        onChange={(event) => setSalaryGradeAmount(event.target.value)}
+                        readOnly={Boolean(salaryAssigned)}
+                        aria-label="Salary grade amount"
+                        placeholder="Salary grade amount"
+                        className={`w-full px-3 py-2 rounded-lg border text-sm ${salaryAssigned ? "cursor-not-allowed opacity-80" : ""} ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
+                      />
+                      {salaryAssigned && (
+                        <p className={`rounded-lg px-3 py-2 text-xs ${isDarkMode ? "bg-violet-500/10 text-violet-200" : "bg-violet-50 text-violet-800"}`}>
+                          Assigned by HR: <strong>{salaryAssigned.label}</strong> · {formatMoney(salaryAssigned.monthlySalary)}/month ({salaryAssigned.trancheLabel}{Number(salaryAssigned.adoptionRate) < 100 ? `, ${salaryAssigned.adoptionRate}%` : ""}). Payroll prices it from the schedule in effect on the pay period start date.
+                        </p>
+                      )}
+                    </>
                   ) : null}
 
                   <div className="grid grid-cols-2 gap-2">
@@ -1204,8 +1174,16 @@ export default function AccountingManagement() {
                         checked={salaryAutoGovernmentDeductions}
                         onChange={(event) => setSalaryAutoGovernmentDeductions(event.target.checked)}
                       />
-                      Auto-calculate government deductions (SSS, PhilHealth, Pag-IBIG, withholding tax)
+                      Auto-calculate government deductions (GSIS, PhilHealth, Pag-IBIG, SSS, BIR tax)
                     </label>
+                    <GovernmentDeductionSettings
+                      category={salaryCategory}
+                      value={salaryDeductionOptions}
+                      onChange={setSalaryDeductionOptions}
+                      isDarkMode={isDarkMode}
+                      config={deductionConfig}
+                      disabled={!salaryAutoGovernmentDeductions}
+                    />
                     <input type="number" min="0" step="0.01" value={salaryAllowance} onChange={(event) => setSalaryAllowance(event.target.value)} aria-label="Allowance" placeholder="Allowance" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
                     <input type="number" min="0" step="0.01" value={salaryOvertimeHours} onChange={(event) => setSalaryOvertimeHours(event.target.value)} aria-label="Overtime hours" placeholder="Overtime hours" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
                     <input type="number" min="0" step="0.01" value={salaryOvertimeRate} onChange={(event) => setSalaryOvertimeRate(event.target.value)} aria-label="Overtime rate" placeholder="Overtime rate" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
@@ -1255,6 +1233,18 @@ export default function AccountingManagement() {
                       <>
                         {salaryPreview.employeeLinked !== undefined && <>
                           {salaryPreview.employeeLinked === false && <p className="rounded-lg bg-rose-50 p-2 text-rose-800">Leave Tracking is not linked to this biometric ID. Check the employee account biometric ID before computing payroll.</p>}
+                          {salaryPreview.officialTime && (
+                            <div className={`rounded-lg border p-3 text-xs ${isDarkMode ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-100" : "border-emerald-200 bg-emerald-50 text-emerald-900"}`}>
+                              <p><span className="font-semibold">Official time ({SOURCE_LABELS[salaryPreview.officialTime.source]?.toLowerCase() || "default"}):</span> {salaryPreview.officialTime.label || describeOfficialTime(salaryPreview.officialTime)}</p>
+                              <p className="mt-0.5">
+                                {salaryPreview.workingDays} scheduled workday(s) in this period; rest days are not counted as absences.
+                                {Number(salaryPreview.dayEquivalent || 1) !== 1 && ` Each workday counts as ${Number(salaryPreview.dayEquivalent).toFixed(2)} standard 8-hour days.`}
+                              </p>
+                              {Number(salaryPreview.undertimeMinutes || 0) > 0 && (
+                                <p className="mt-0.5">Tardiness/undertime against official time: {formatDuration(salaryPreview.undertimeMinutes)} on record (shown for reference, not deducted automatically).</p>
+                              )}
+                            </div>
+                          )}
                           <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Approved Paid Leave Days: <strong>{Number(salaryPreview.approvedPaidLeaveDays || 0).toFixed(2)}</strong></p>
                           <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Unpaid Leave Days: <strong>{Number(salaryPreview.unpaidLeaveDays || 0).toFixed(2)}</strong></p>
                           <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Absent Days: <strong>{Number(salaryPreview.absentDays || 0).toFixed(2)}</strong></p>
@@ -1267,16 +1257,20 @@ export default function AccountingManagement() {
                           {Number(salaryPreview.inferredAbsentDays || 0) > 0 && <p className="rounded-lg bg-blue-50 p-2 text-blue-800">Days without attendance were treated as absent after checking approved and pending Leave Tracking records.</p>}
                           <p className="text-xs text-slate-500">This preview checks Leave Tracking again every 10 seconds while the payroll form is open.</p>
                         </>}
+                        {salaryPreview.salaryGrade && salaryPreview.employeeCategory !== "job_order" && (
+                          <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Salary Grade: <strong>{salaryPreview.salaryGrade}</strong> · {formatMoney(salaryPreview.salaryGradeAmount)}/month</p>
+                        )}
                         <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Computed Basic Pay: <strong>{formatMoney(salaryPreview.basicSalary)}</strong></p>
                         <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Gross Salary: <strong>{formatMoney(salaryPreview.grossSalary)}</strong></p>
                         <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Overtime Pay: <strong>{formatMoney(salaryPreview.overtimePay)}</strong></p>
-                        <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Withholding Tax: <strong>{formatMoney(salaryPreview.taxDeduction)}</strong></p>
+                        <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>{salaryPreview.employeeCategory && salaryPreview.employeeCategory !== "regular" && salaryPreview.autoGovernmentDeductions ? "Tax (EWT + percentage tax)" : "Withholding Tax"}: <strong>{formatMoney(salaryPreview.taxDeduction)}</strong></p>
                         <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>SSS: <strong>{formatMoney(salaryPreview.sssDeduction)}</strong></p>
                         <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>GSIS: <strong>{formatMoney(salaryPreview.gsisDeduction)}</strong></p>
                         <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>PhilHealth: <strong>{formatMoney(salaryPreview.philhealthDeduction)}</strong></p>
                         <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Pag-IBIG: <strong>{formatMoney(salaryPreview.pagibigDeduction)}</strong></p>
                         <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Total Deduction: <strong>{formatMoney(salaryPreview.totalDeduction)}</strong></p>
                         <p className={`${isDarkMode ? "text-emerald-300" : "text-emerald-700"}`}>Net Salary: <strong>{formatMoney(salaryPreview.netSalary)}</strong></p>
+                        <GovernmentDeductionBreakdown breakdown={salaryPreview.deductionBreakdown} isDarkMode={isDarkMode} />
                       </>
                     )}
                   </div>
@@ -1379,12 +1373,25 @@ export default function AccountingManagement() {
                       />
                       Auto-calculate government deductions by default
                     </label>
+                    <GovernmentDeductionSettings
+                      category={profileCategory}
+                      value={profileDeductionOptions}
+                      onChange={setProfileDeductionOptions}
+                      isDarkMode={isDarkMode}
+                      config={deductionConfig}
+                      disabled={!profileAutoGovernmentDeductions}
+                    />
                     {profileCategory === "job_order" ? (
                       <input type="number" min="0" step="0.01" value={profileDailyRate} onChange={(event) => setProfileDailyRate(event.target.value)} aria-label="Profile daily rate" placeholder="Daily rate" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
                     ) : (
-                      <input type="text" value={profileSalaryGrade} onChange={(event) => setProfileSalaryGrade(event.target.value)} aria-label="Profile salary grade" placeholder="Salary grade" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
+                      <input type="text" value={profileAssigned ? profileAssigned.label : profileSalaryGrade} readOnly={Boolean(profileAssigned)} onChange={(event) => setProfileSalaryGrade(event.target.value)} aria-label="Profile salary grade" placeholder="Salary grade" className={`w-full px-3 py-2 rounded-lg border text-sm ${profileAssigned ? "cursor-not-allowed opacity-80" : ""} ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
                     )}
-                    <input type="number" min="0" step="0.01" value={profileSalaryGradeAmount} onChange={(event) => setProfileSalaryGradeAmount(event.target.value)} aria-label="Profile salary grade amount" placeholder="Salary grade amount" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
+                    <input type="number" min="0" step="0.01" value={profileAssigned ? String(profileAssigned.monthlySalary) : profileSalaryGradeAmount} readOnly={Boolean(profileAssigned)} onChange={(event) => setProfileSalaryGradeAmount(event.target.value)} aria-label="Profile salary grade amount" placeholder="Salary grade amount" className={`w-full px-3 py-2 rounded-lg border text-sm ${profileAssigned ? "cursor-not-allowed opacity-80" : ""} ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
+                    {profileAssigned && (
+                      <p className={`col-span-2 rounded-lg px-3 py-2 text-xs ${isDarkMode ? "bg-violet-500/10 text-violet-200" : "bg-violet-50 text-violet-800"}`}>
+                        Salary grade assigned by HR: <strong>{profileAssigned.label}</strong> · {formatMoney(profileAssigned.monthlySalary)}/month. Change it from the Employees page.
+                      </p>
+                    )}
                     <input type="number" min="0" step="0.01" value={profileAllowance} onChange={(event) => setProfileAllowance(event.target.value)} aria-label="Profile default allowance" placeholder="Default allowance" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
                     <p className={`col-span-2 text-xs font-semibold uppercase tracking-wide ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>
                       Default Deductions

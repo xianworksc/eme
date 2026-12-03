@@ -186,7 +186,7 @@ export default function Signup() {
 
   return (
     <div
-      className={`min-h-screen flex items-center justify-center p-4 relative overflow-hidden transition-colors duration-300 ${
+      className={`ui-auth ${isDarkMode ? "ui-dark" : ""} min-h-screen flex items-center justify-center p-4 relative overflow-hidden transition-colors duration-300 ${
         isDarkMode
           ? "bg-gradient-to-br from-slate-950 via-emerald-950 to-slate-900"
           : "bg-gradient-to-br from-slate-50 via-emerald-50 to-white"
@@ -217,7 +217,7 @@ export default function Signup() {
       </button>
 
       <div className="relative w-full max-w-6xl">
-        <div className={`overflow-hidden rounded-3xl shadow-2xl border backdrop-blur-xl ${isDarkMode ? "border-slate-700" : "border-slate-200"}`}>
+        <div className={`ui-auth-card overflow-hidden rounded-3xl shadow-2xl border backdrop-blur-xl ${isDarkMode ? "border-slate-700" : "border-slate-200"}`}>
           <div className="grid grid-cols-1 lg:grid-cols-2">
             <div
               className={`hidden lg:flex lg:flex-col lg:justify-between p-12 relative overflow-hidden ${

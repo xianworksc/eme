@@ -14,6 +14,7 @@ import settingsRoutes from "./routes/settingsRoutes.js";
 import salaryGradeRoutes from "./routes/salaryGradeRoutes.js";
 import officialTimeRoutes from "./routes/officialTimeRoutes.js";
 import deductionSettingsRoutes from "./routes/deductionSettingsRoutes.js";
+import analyticsRoutes from "./routes/analyticsRoutes.js";
 import sequelize from "./config/database.js";
 
 dotenv.config();
@@ -93,6 +94,7 @@ app.use("/api/settings", settingsRoutes);
 app.use("/api/salary-grades", salaryGradeRoutes);
 app.use("/api/official-time", officialTimeRoutes);
 app.use("/api/deduction-settings", deductionSettingsRoutes);
+app.use("/api/analytics", analyticsRoutes);
 
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {

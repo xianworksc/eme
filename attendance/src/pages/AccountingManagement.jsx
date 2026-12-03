@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { SOURCE_LABELS, describeOfficialTime, formatDuration } from "../utils/officialTime";
 import { Wallet, LogOut, Menu, X, Loader, Save, Trash2, PlusCircle, AlertTriangle } from "lucide-react";
@@ -47,6 +47,19 @@ const formatOfficeLabel = (value) => {
   return value || "";
 };
 
+const toLocalDate = (date) => [
+  date.getFullYear(),
+  String(date.getMonth() + 1).padStart(2, "0"),
+  String(date.getDate()).padStart(2, "0")
+].join("-");
+
+// The most recent completed month: attendance for it is fully uploaded, so the
+// automatic computation does not count future workdays as absences.
+const defaultPayPeriod = (today = new Date()) => ({
+  start: toLocalDate(new Date(today.getFullYear(), today.getMonth() - 1, 1)),
+  end: toLocalDate(new Date(today.getFullYear(), today.getMonth(), 0))
+});
+
 const formatMoney = (value) => {
   const amount = Number(value || 0);
   return Number.isFinite(amount) ? amount.toLocaleString("en-PH", { style: "currency", currency: "PHP" }) : "₱0.00";
@@ -72,15 +85,11 @@ export default function AccountingManagement() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [pageLoading, setPageLoading] = useState(true);
   const [loadingData, setLoadingData] = useState(true);
-  const [salaryProfiles, setSalaryProfiles] = useState([]);
   const [employeeOptions, setEmployeeOptions] = useState([]);
-  const [profileLoading, setProfileLoading] = useState(false);
   const [autofillingSalary, setAutofillingSalary] = useState(false);
   const [salarySaving, setSalarySaving] = useState(false);
   const [salaryDeletingId, setSalaryDeletingId] = useState(null);
   const [pendingSalaryDelete, setPendingSalaryDelete] = useState(null);
-  const [profileSaving, setProfileSaving] = useState(false);
-  const [profileDeletingId, setProfileDeletingId] = useState(null);
 
   const [salaryRecords, setSalaryRecords] = useState([]);
   const [salaryPreview, setSalaryPreview] = useState(null);
@@ -106,8 +115,9 @@ export default function AccountingManagement() {
   const [salaryAbsentDays, setSalaryAbsentDays] = useState("");
   const [salaryHolidayDays, setSalaryHolidayDays] = useState("");
   const [salaryDailyRate, setSalaryDailyRate] = useState("");
-  const [salaryPayPeriodStart, setSalaryPayPeriodStart] = useState(() => now.toISOString().slice(0, 10));
-  const [salaryPayPeriodEnd, setSalaryPayPeriodEnd] = useState(() => now.toISOString().slice(0, 10));
+  const [salaryPayPeriodStart, setSalaryPayPeriodStart] = useState(() => defaultPayPeriod().start);
+  const [salaryPayPeriodEnd, setSalaryPayPeriodEnd] = useState(() => defaultPayPeriod().end);
+  const autofillRequestRef = useRef(0);
   const [salaryAllowance, setSalaryAllowance] = useState("");
   const [salaryOvertimeHours, setSalaryOvertimeHours] = useState("");
   const [salaryOvertimeRate, setSalaryOvertimeRate] = useState("");
@@ -123,30 +133,6 @@ export default function AccountingManagement() {
   const [salaryStatus, setSalaryStatus] = useState("pending");
   const [salaryOffice, setSalaryOffice] = useState(DEFAULT_OFFICE);
 
-  const [editingProfile, setEditingProfile] = useState(null);
-  const [profileEmployeeBiometricId, setProfileEmployeeBiometricId] = useState("");
-  const [profileEmployeeName, setProfileEmployeeName] = useState("");
-  const [profileCategory, setProfileCategory] = useState("regular");
-  const [profileSalaryGrade, setProfileSalaryGrade] = useState("");
-  const [profileSalaryGradeAmount, setProfileSalaryGradeAmount] = useState("");
-  const [profileDailyRate, setProfileDailyRate] = useState("");
-  const [profileAllowance, setProfileAllowance] = useState("");
-  const [profileTax, setProfileTax] = useState("");
-  const [profileSss, setProfileSss] = useState("");
-  const [profileGsis, setProfileGsis] = useState("");
-  const [profilePhilhealth, setProfilePhilhealth] = useState("");
-  const [profilePagibig, setProfilePagibig] = useState("");
-  const [profileOtherDeduction, setProfileOtherDeduction] = useState("");
-  const [profileAutoGovernmentDeductions, setProfileAutoGovernmentDeductions] = useState(true);
-  const [profileDeductionOptions, setProfileDeductionOptions] = useState({});
-  const [profileOffice, setProfileOffice] = useState(DEFAULT_OFFICE);
-
-  const profileEmployeeOptions = employeeOptions.filter((employee) => (
-    editingProfile
-      ? employee.employeeBiometricId === editingProfile.employeeBiometricId
-      : !salaryProfiles.some((profile) => profile.employeeBiometricId === employee.employeeBiometricId)
-  ));
-
   // Salary Grade + Step assigned by HR/admin (Employees page). When present,
   // the backend prices regular/COS pay from the salary schedule, so the grade
   // and amount fields become read-only here.
@@ -158,29 +144,13 @@ export default function AccountingManagement() {
     () => new Map(employeeOptions.map((employee) => [String(employee.employeeBiometricId), employee])),
     [employeeOptions]
   );
-  const salaryProfileByBiometric = useMemo(
-    () => new Map(salaryProfiles.map((profile) => [String(profile.employeeBiometricId), profile])),
-    [salaryProfiles]
-  );
-  // Employees with an account, plus salary profiles that are not linked to one.
-  const salaryEmployeeChoices = useMemo(() => [
-    ...employeeOptions.map((employee) => ({
-      biometricId: String(employee.employeeBiometricId),
-      name: employee.employeeName || "",
-      category: employee.employeeCategory || "",
-      assignedSalary: employee.assignedSalary || null,
-      hasAccount: true
-    })),
-    ...salaryProfiles
-      .filter((profile) => !employeeByBiometric.has(String(profile.employeeBiometricId)))
-      .map((profile) => ({
-        biometricId: String(profile.employeeBiometricId),
-        name: profile.employeeName || "",
-        category: profile.employeeCategory || "",
-        assignedSalary: null,
-        hasAccount: false
-      }))
-  ].sort((a, b) => a.name.localeCompare(b.name)), [employeeOptions, salaryProfiles, employeeByBiometric]);
+  // Employees with an account and a biometric ID; pay comes from their record.
+  const salaryEmployeeChoices = useMemo(() => employeeOptions.map((employee) => ({
+    biometricId: String(employee.employeeBiometricId),
+    name: employee.employeeName || "",
+    category: employee.employeeCategory || "",
+    assignedSalary: employee.assignedSalary || null
+  })).sort((a, b) => a.name.localeCompare(b.name)), [employeeOptions]);
 
   const salaryBiometricKey = salaryEmployeeBiometricId.trim();
   const salaryEmployee = employeeByBiometric.get(salaryBiometricKey) || null;
@@ -202,105 +172,41 @@ export default function AccountingManagement() {
     : null;
   const salaryNeedsGrade = !editingSalary && salaryCategory !== "job_order" && !salaryAssigned
     && (salaryBasis ? salaryBasis.status === "missing_grade" : Boolean(salaryEmployee));
-  const profileAssigned = profileCategory !== "job_order"
-    ? assignedSalaryByBiometric.get(profileEmployeeBiometricId.trim()) || null
-    : null;
-
-  const resetProfileForm = () => {
-    setEditingProfile(null);
-    setProfileEmployeeBiometricId("");
-    setProfileEmployeeName("");
-    setProfileCategory("regular");
-    setProfileSalaryGrade("");
-    setProfileSalaryGradeAmount("");
-    setProfileDailyRate("");
-    setProfileAllowance("");
-    setProfileTax("");
-    setProfileSss("");
-    setProfileGsis("");
-    setProfilePhilhealth("");
-    setProfilePagibig("");
-    setProfileOtherDeduction("");
-    setProfileAutoGovernmentDeductions(true);
-    setProfileDeductionOptions({});
-    setProfileOffice(DEFAULT_OFFICE);
-  };
-
-  const applyEditingProfile = (profile) => {
-    setEditingProfile(profile);
-    setProfileEmployeeBiometricId(profile.employeeBiometricId || "");
-    setProfileEmployeeName(profile.employeeName || "");
-    setProfileCategory(profile.employeeCategory || "regular");
-    setProfileSalaryGrade(profile.salaryGrade || "");
-    setProfileSalaryGradeAmount(String(profile.salaryGradeAmount || "0"));
-    setProfileDailyRate(String(profile.dailyRate || "0"));
-    setProfileAllowance(String(profile.defaultAllowance || "0"));
-    setProfileTax(String(profile.defaultTaxDeduction || "0"));
-    setProfileSss(String(profile.defaultSssDeduction || "0"));
-    setProfileGsis(String(profile.defaultGsisDeduction || "0"));
-    setProfilePhilhealth(String(profile.defaultPhilhealthDeduction || "0"));
-    setProfilePagibig(String(profile.defaultPagibigDeduction || "0"));
-    setProfileOtherDeduction(String(profile.defaultOtherDeduction || "0"));
-    setProfileAutoGovernmentDeductions(profile.autoGovernmentDeductions !== false);
-    setProfileDeductionOptions(profile.deductionOptions || {});
-    setProfileOffice(profile.campus || DEFAULT_OFFICE);
-  };
-
-  const selectProfileEmployee = (biometricId) => {
-    setProfileEmployeeBiometricId(biometricId);
-    const employee = employeeOptions.find((item) => item.employeeBiometricId === biometricId);
-    if (!employee) {
-      setProfileEmployeeName("");
-      return;
-    }
-    setProfileEmployeeName(employee.employeeName || "");
-    if (EMPLOYEE_CATEGORY_OPTIONS.includes(employee.employeeCategory)) {
-      setProfileCategory(employee.employeeCategory);
-    }
-    const office = String(employee.campus || "").trim().toLowerCase();
-    if (OFFICE_OPTIONS.some((item) => item.value === office)) setProfileOffice(office);
-  };
-
   // Picking an employee fills identity, category and office from the employee
-  // record; regular/COS pay then comes from their assigned SG/step. Salary
-  // profile defaults (allowance, deductions) are applied when one exists.
+  // record; the auto-fill effect below then loads attendance days, pay from
+  // the assigned SG/step and recurring items from the last payslip.
   const selectSalaryEmployee = (biometricId) => {
     const employee = employeeByBiometric.get(biometricId) || null;
-    const profile = salaryProfileByBiometric.get(biometricId) || null;
     setSalaryPreview(null);
     setSalaryEmployeeBiometricId(biometricId);
-    // Days and overtime belong to the previously selected person.
+    // Days, rates and deductions belong to the previously selected person.
     setSalaryWorkingDays("22");
     setSalaryPresentDays("22");
     setSalaryAbsentDays("");
     setSalaryHolidayDays("");
     setSalaryOvertimeHours("");
     setSalaryOvertimeRate("");
-    if (!employee && !profile) {
+    setSalaryGrade("");
+    setSalaryGradeAmount("");
+    setSalaryDailyRate("");
+    setSalaryAllowance("");
+    setSalaryTax("");
+    setSalarySss("");
+    setSalaryGsis("");
+    setSalaryPhilhealth("");
+    setSalaryPagibig("");
+    setSalaryOtherDeduction("");
+    setSalaryAutoGovernmentDeductions(true);
+    setSalaryDeductionOptions({});
+    if (!employee) {
       setSalaryEmployeeName("");
       return;
     }
 
-    setSalaryEmployeeName(employee?.employeeName || profile?.employeeName || "");
-    const category = EMPLOYEE_CATEGORY_OPTIONS.includes(employee?.employeeCategory)
-      ? employee.employeeCategory
-      : EMPLOYEE_CATEGORY_OPTIONS.includes(profile?.employeeCategory) ? profile.employeeCategory : "regular";
-    setSalaryCategory(category);
-    const office = String(employee?.campus || profile?.campus || "").trim().toLowerCase();
+    setSalaryEmployeeName(employee.employeeName || "");
+    setSalaryCategory(EMPLOYEE_CATEGORY_OPTIONS.includes(employee.employeeCategory) ? employee.employeeCategory : "regular");
+    const office = String(employee.campus || "").trim().toLowerCase();
     if (OFFICE_OPTIONS.some((item) => item.value === office)) setSalaryOffice(office);
-
-    setSalaryGrade(profile?.salaryGrade || "");
-    setSalaryGradeAmount(profile && Number(profile.salaryGradeAmount) > 0 ? String(profile.salaryGradeAmount) : "");
-    setSalaryDailyRate(profile && Number(profile.dailyRate) > 0 ? String(profile.dailyRate) : "");
-    setSalaryAllowance(profile ? String(profile.defaultAllowance || "0") : "");
-    setSalaryTax(profile ? String(profile.defaultTaxDeduction || "0") : "");
-    setSalarySss(profile ? String(profile.defaultSssDeduction || "0") : "");
-    setSalaryGsis(profile ? String(profile.defaultGsisDeduction || "0") : "");
-    setSalaryPhilhealth(profile ? String(profile.defaultPhilhealthDeduction || "0") : "");
-    setSalaryPagibig(profile ? String(profile.defaultPagibigDeduction || "0") : "");
-    setSalaryOtherDeduction(profile ? String(profile.defaultOtherDeduction || "0") : "");
-    setSalaryAutoGovernmentDeductions(profile ? profile.autoGovernmentDeductions !== false : true);
-    setSalaryDeductionOptions(profile?.deductionOptions || {});
   };
 
   const resetSalaryForm = () => {
@@ -315,8 +221,8 @@ export default function AccountingManagement() {
     setSalaryAbsentDays("");
     setSalaryHolidayDays("");
     setSalaryDailyRate("");
-    setSalaryPayPeriodStart(now.toISOString().slice(0, 10));
-    setSalaryPayPeriodEnd(now.toISOString().slice(0, 10));
+    setSalaryPayPeriodStart(defaultPayPeriod().start);
+    setSalaryPayPeriodEnd(defaultPayPeriod().end);
     setSalaryAllowance("");
     setSalaryOvertimeHours("");
     setSalaryOvertimeRate("");
@@ -400,13 +306,13 @@ export default function AccountingManagement() {
         summaryParams.set("department", office);
       }
 
-      const [salariesRes, profilesRes] = await Promise.all([
+      const [salariesRes, employeesRes] = await Promise.all([
         fetch(`${API}/api/accounting/salaries?${summaryParams.toString()}${search.trim() ? `&search=${encodeURIComponent(search.trim())}` : ""}`, {
           headers: {
             Authorization: `Bearer ${token}`
           }
         }),
-        fetch(`${API}/api/accounting/salary-profiles${office ? `?department=${encodeURIComponent(office)}` : ""}`, {
+        fetch(`${API}/api/accounting/payroll-employees${office ? `?department=${encodeURIComponent(office)}` : ""}`, {
           headers: {
             Authorization: `Bearer ${token}`
           }
@@ -414,21 +320,20 @@ export default function AccountingManagement() {
       ]);
 
       const salariesData = await salariesRes.json();
-      const profilesData = await profilesRes.json();
+      const employeesData = await employeesRes.json();
 
       if (!salariesRes.ok) {
         setError(salariesData.message || salariesData.error || "Failed to load salary records.");
         return;
       }
 
-      if (!profilesRes.ok) {
-        setError(profilesData.message || profilesData.error || "Failed to load salary profiles.");
+      if (!employeesRes.ok) {
+        setError(employeesData.message || employeesData.error || "Failed to load employees.");
         return;
       }
 
       setSalaryRecords(salariesData.records || []);
-      setSalaryProfiles(profilesData.profiles || []);
-      setEmployeeOptions(profilesData.employees || []);
+      setEmployeeOptions(employeesData.employees || []);
     } catch {
       setError("Connection error while loading accounting data.");
     } finally {
@@ -479,6 +384,18 @@ export default function AccountingManagement() {
     };
   }, [API, token, salaryEmployeeBiometricId, salaryPayPeriodStart, salaryCategory]);
 
+  // Automatic payroll: picking an employee (or changing the pay period) fills
+  // days from attendance, pay from the SG and recurring items right away.
+  useEffect(() => {
+    const biometricId = salaryEmployeeBiometricId.trim();
+    const validPeriod = /^\d{4}-\d{2}-\d{2}$/.test(salaryPayPeriodStart)
+      && /^\d{4}-\d{2}-\d{2}$/.test(salaryPayPeriodEnd)
+      && salaryPayPeriodStart <= salaryPayPeriodEnd;
+    if (!token || editingSalary || !validPeriod || !employeeByBiometric.has(biometricId)) return undefined;
+    const timer = window.setTimeout(() => handleAutofillSalary({ automatic: true }), 400);
+    return () => window.clearTimeout(timer);
+  }, [token, editingSalary, salaryEmployeeBiometricId, salaryPayPeriodStart, salaryPayPeriodEnd, employeeByBiometric]);
+
   useEffect(() => {
     if (!salaryPreview || !salaryEmployeeBiometricId.trim() || !salaryPayPeriodStart || !salaryPayPeriodEnd) return undefined;
     let active = true;
@@ -519,7 +436,7 @@ export default function AccountingManagement() {
     navigate("/");
   };
 
-  const handleAutofillSalary = async () => {
+  const handleAutofillSalary = async ({ automatic = false } = {}) => {
     const biometricId = salaryEmployeeBiometricId.trim();
 
     if (!biometricId) {
@@ -532,8 +449,12 @@ export default function AccountingManagement() {
       return;
     }
 
+    // Only the latest request may fill the form (fast employee switching).
+    const requestId = autofillRequestRef.current + 1;
+    autofillRequestRef.current = requestId;
     setAutofillingSalary(true);
     setError("");
+    if (!automatic) setSuccess("");
 
     try {
       const res = await fetch(`${API}/api/accounting/salaries/autofill`, {
@@ -550,6 +471,7 @@ export default function AccountingManagement() {
       });
 
       const data = await res.json();
+      if (requestId !== autofillRequestRef.current) return;
       const suggested = data.suggested || {};
 
       if (!res.ok) {
@@ -589,120 +511,16 @@ export default function AccountingManagement() {
       setSalaryDeductionOptions(suggested.deductionOptions || {});
       setSalaryOffice(String(suggested.campus || salaryOffice));
       setSalaryPreview(data.computation ? { ...data.computation, ...(data.leavePayroll || {}), salaryGradeInfo: data.salaryGradeInfo || null } : null);
-      setSuccess(data.salaryGradeInfo?.appliedToComputation
-        ? `Auto-filled from ${data.salaryGradeInfo.label} and attendance records${data.profileSource === "salary_profile" ? " (allowance/deductions from the salary profile)" : ""}.`
-        : "Salary fields auto-filled from the salary profile and attendance records.");
+      const carried = data.defaultsSource === "last_payslip" && data.defaultsPeriod
+        ? `; allowance and deduction choices carried over from the ${data.defaultsPeriod.start} to ${data.defaultsPeriod.end} payslip`
+        : data.defaultsSource === "legacy_profile" ? "; allowance and deduction defaults from the old salary profile" : "";
+      setSuccess(`${suggested.employeeName || "Employee"}: ${data.salaryGradeInfo?.appliedToComputation
+        ? `pay from ${data.salaryGradeInfo.label}`
+        : suggested.employeeCategory === "job_order" ? "daily rate" : "manual rate"}, days from attendance and leave records${carried}.`);
     } catch {
-      setError("Connection error while auto-filling salary.");
+      if (requestId === autofillRequestRef.current) setError("Connection error while auto-filling salary.");
     } finally {
-      setAutofillingSalary(false);
-    }
-  };
-
-  const handleSaveProfile = async (event) => {
-    event.preventDefault();
-    setError("");
-    setSuccess("");
-
-    if (!profileEmployeeBiometricId.trim()) {
-      setError("Profile biometric ID is required.");
-      return;
-    }
-
-    if (!profileEmployeeName.trim()) {
-      setError("Profile employee name is required.");
-      return;
-    }
-
-    setProfileSaving(true);
-
-    try {
-      const payload = {
-        employeeBiometricId: profileEmployeeBiometricId.trim(),
-        employeeName: profileEmployeeName.trim(),
-        employeeCategory: profileCategory,
-        salaryGrade: profileAssigned ? profileAssigned.label : profileSalaryGrade,
-        salaryGradeAmount: profileAssigned ? profileAssigned.monthlySalary : Number(profileSalaryGradeAmount || 0),
-        dailyRate: Number(profileDailyRate || 0),
-        defaultAllowance: Number(profileAllowance || 0),
-        defaultTaxDeduction: Number(profileTax || 0),
-        defaultSssDeduction: Number(profileSss || 0),
-        defaultGsisDeduction: Number(profileGsis || 0),
-        defaultPhilhealthDeduction: Number(profilePhilhealth || 0),
-        defaultPagibigDeduction: Number(profilePagibig || 0),
-        defaultOtherDeduction: Number(profileOtherDeduction || 0),
-        autoGovernmentDeductions: profileAutoGovernmentDeductions,
-        deductionOptions: profileDeductionOptions,
-        campus: profileOffice
-      };
-
-      const endpoint = editingProfile
-        ? `${API}/api/accounting/salary-profiles/${editingProfile.id}`
-        : `${API}/api/accounting/salary-profiles`;
-
-      const res = await fetch(endpoint, {
-        method: editingProfile ? "PUT" : "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify(payload)
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        setError(data.message || data.error || "Failed to save salary profile.");
-        return;
-      }
-
-      setSuccess(editingProfile ? "Salary profile updated." : "Salary profile created.");
-      resetProfileForm();
-      await fetchData();
-    } catch {
-      setError("Connection error while saving salary profile.");
-    } finally {
-      setProfileSaving(false);
-    }
-  };
-
-  const handleDeleteProfile = async (profile) => {
-    const confirmed = window.confirm(`Delete salary profile for ${profile.employeeName}?`);
-
-    if (!confirmed) {
-      return;
-    }
-
-    setProfileDeletingId(profile.id);
-    setError("");
-    setSuccess("");
-
-    try {
-      const res = await fetch(`${API}/api/accounting/salary-profiles/${profile.id}`, {
-        method: "DELETE",
-        headers: {
-          Authorization: `Bearer ${token}`
-        }
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        setError(data.message || data.error || "Failed to delete salary profile.");
-        return;
-      }
-
-      setSuccess("Salary profile deleted.");
-
-      if (editingProfile?.id === profile.id) {
-        resetProfileForm();
-      }
-
-      await fetchData();
-    } catch {
-      setError("Connection error while deleting salary profile.");
-    } finally {
-      setProfileDeletingId(null);
+      if (requestId === autofillRequestRef.current) setAutofillingSalary(false);
     }
   };
 
@@ -1095,19 +913,19 @@ export default function AccountingManagement() {
                               ? "Job order"
                               : choice.assignedSalary
                                 ? choice.assignedSalary.label
-                                : choice.hasAccount ? "No SG assigned" : "Salary profile"}
+                                : "No SG assigned"}
                           </option>
                         ))}
                       </select>
                     </div>
                     <button
                       type="button"
-                      onClick={handleAutofillSalary}
+                      onClick={() => handleAutofillSalary()}
                       disabled={autofillingSalary || !salaryBiometricKey}
-                      title="Fill days from attendance and leave records; regular/COS pay comes from the employee's Salary Grade"
+                      title="Runs automatically when you pick an employee or pay period. Click to reload attendance and leave records."
                       className="self-end px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white text-sm"
                     >
-                      {autofillingSalary ? "Auto-filling..." : "Auto-fill Days"}
+                      {autofillingSalary ? "Loading..." : "Refresh"}
                     </button>
                   </div>
 
@@ -1448,143 +1266,6 @@ export default function AccountingManagement() {
               </div>
             </div>
 
-            <div className="rounded-xl border p-4 space-y-4 border-emerald-300/50 bg-emerald-50/40">
-              <h2 className={`text-lg font-semibold ${isDarkMode ? "text-white" : "text-slate-900"}`}>Employee Salary Profiles</h2>
-              <p className={`text-sm ${isDarkMode ? "text-slate-300" : "text-slate-600"}`}>
-                Save employee category and salary defaults once. Accounting can then auto-fill salary and attendance-based day counts.
-              </p>
-
-              <div className="grid grid-cols-1 xl:grid-cols-[420px_1fr] gap-4">
-                <form onSubmit={handleSaveProfile} className={`rounded-xl border p-4 space-y-3 ${isDarkMode ? "border-slate-700 bg-slate-800/40" : "border-slate-200 bg-white"}`}>
-                  <select
-                    required
-                    value={profileEmployeeBiometricId}
-                    onChange={(event) => selectProfileEmployee(event.target.value)}
-                    aria-label="Select employee by biometric ID"
-                    disabled={Boolean(editingProfile)}
-                    className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
-                  >
-                    <option value="">Select employee by biometric ID</option>
-                    {profileEmployeeOptions.map((employee) => (
-                      <option key={employee.id} value={employee.employeeBiometricId}>
-                        {employee.employeeBiometricId} — {employee.employeeName}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    value={profileEmployeeName}
-                    readOnly
-                    aria-label="Selected employee name"
-                    placeholder={employeeOptions.length ? "Employee name fills after selection" : "No employees with a biometric ID found"}
-                    className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-slate-50 border-slate-300 text-slate-700"}`}
-                  />
-                  <div className="grid grid-cols-2 gap-2">
-                    <select
-                      value={profileCategory}
-                      onChange={(event) => setProfileCategory(event.target.value)}
-                      aria-label="Profile employee category"
-                      className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
-                    >
-                      {EMPLOYEE_CATEGORY_OPTIONS.map((category) => (
-                        <option key={category} value={category}>{category}</option>
-                      ))}
-                    </select>
-                    <select
-                      value={profileOffice}
-                      onChange={(event) => setProfileOffice(event.target.value)}
-                      aria-label="Profile office"
-                      className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
-                    >
-                      {OFFICE_OPTIONS.map((office) => (
-                        <option key={office.value} value={office.value}>{office.label}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className={`col-span-2 inline-flex items-center gap-2 text-sm ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>
-                      <input
-                        type="checkbox"
-                        checked={profileAutoGovernmentDeductions}
-                        onChange={(event) => setProfileAutoGovernmentDeductions(event.target.checked)}
-                      />
-                      Auto-calculate government deductions by default
-                    </label>
-                    <GovernmentDeductionSettings
-                      category={profileCategory}
-                      value={profileDeductionOptions}
-                      onChange={setProfileDeductionOptions}
-                      isDarkMode={isDarkMode}
-                      config={deductionConfig}
-                      disabled={!profileAutoGovernmentDeductions}
-                    />
-                    {profileCategory === "job_order" ? (
-                      <input type="number" min="0" step="0.01" value={profileDailyRate} onChange={(event) => setProfileDailyRate(event.target.value)} aria-label="Profile daily rate" placeholder="Daily rate" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
-                    ) : (
-                      <input type="text" value={profileAssigned ? profileAssigned.label : profileSalaryGrade} readOnly={Boolean(profileAssigned)} onChange={(event) => setProfileSalaryGrade(event.target.value)} aria-label="Profile salary grade" placeholder="Salary grade" className={`w-full px-3 py-2 rounded-lg border text-sm ${profileAssigned ? "cursor-not-allowed opacity-80" : ""} ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
-                    )}
-                    <input type="number" min="0" step="0.01" value={profileAssigned ? String(profileAssigned.monthlySalary) : profileSalaryGradeAmount} readOnly={Boolean(profileAssigned)} onChange={(event) => setProfileSalaryGradeAmount(event.target.value)} aria-label="Profile salary grade amount" placeholder="Salary grade amount" className={`w-full px-3 py-2 rounded-lg border text-sm ${profileAssigned ? "cursor-not-allowed opacity-80" : ""} ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
-                    {profileAssigned && (
-                      <p className={`col-span-2 rounded-lg px-3 py-2 text-xs ${isDarkMode ? "bg-violet-500/10 text-violet-200" : "bg-violet-50 text-violet-800"}`}>
-                        Salary grade assigned by HR: <strong>{profileAssigned.label}</strong> · {formatMoney(profileAssigned.monthlySalary)}/month. Change it from the Employees page.
-                      </p>
-                    )}
-                    <input type="number" min="0" step="0.01" value={profileAllowance} onChange={(event) => setProfileAllowance(event.target.value)} aria-label="Profile default allowance" placeholder="Default allowance" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
-                    <p className={`col-span-2 text-xs font-semibold uppercase tracking-wide ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>
-                      Default Deductions
-                    </p>
-                    <input type="number" min="0" step="0.01" value={profileTax} onChange={(event) => setProfileTax(event.target.value)} aria-label="Profile default withholding tax" placeholder="Default withholding tax" disabled={profileAutoGovernmentDeductions} className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
-                    <input type="number" min="0" step="0.01" value={profileSss} onChange={(event) => setProfileSss(event.target.value)} aria-label="Profile default SSS" placeholder="Default SSS" disabled={profileAutoGovernmentDeductions} className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
-                    <input type="number" min="0" step="0.01" value={profileGsis} onChange={(event) => setProfileGsis(event.target.value)} aria-label="Profile default GSIS" placeholder="Default GSIS" disabled={profileAutoGovernmentDeductions} className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
-                    <input type="number" min="0" step="0.01" value={profilePhilhealth} onChange={(event) => setProfilePhilhealth(event.target.value)} aria-label="Profile default PhilHealth" placeholder="Default PhilHealth" disabled={profileAutoGovernmentDeductions} className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
-                    <input type="number" min="0" step="0.01" value={profilePagibig} onChange={(event) => setProfilePagibig(event.target.value)} aria-label="Profile default Pag-IBIG" placeholder="Default Pag-IBIG" disabled={profileAutoGovernmentDeductions} className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
-                    <input type="number" min="0" step="0.01" value={profileOtherDeduction} onChange={(event) => setProfileOtherDeduction(event.target.value)} aria-label="Profile default other deduction" placeholder="Default other deduction" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
-                  </div>
-
-                  <div className="flex gap-2">
-                    <button type="submit" disabled={profileSaving} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm">
-                      {profileSaving ? <Loader className="w-4 h-4 animate-spin" /> : editingProfile ? <Save className="w-4 h-4" /> : <PlusCircle className="w-4 h-4" />}
-                      {editingProfile ? "Update Profile" : "Create Profile"}
-                    </button>
-                    {editingProfile && (
-                      <button type="button" onClick={resetProfileForm} className={`px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "border-slate-600 text-slate-200 hover:bg-slate-700" : "border-slate-300 text-slate-700 hover:bg-slate-100"}`}>Cancel</button>
-                    )}
-                  </div>
-                </form>
-
-                <div className={`rounded-xl border overflow-hidden ${isDarkMode ? "border-slate-700 bg-slate-800/40" : "border-slate-200 bg-white"}`}>
-                  <div className={`grid grid-cols-[1.2fr_.8fr_.8fr_.8fr] gap-3 px-4 py-2 text-xs font-semibold uppercase ${isDarkMode ? "bg-slate-800 text-slate-300" : "bg-slate-100 text-slate-600"}`}>
-                    <span>Employee</span>
-                    <span>Category</span>
-                    <span>Office</span>
-                    <span className="text-right">Actions</span>
-                  </div>
-                  <div className={`max-h-[360px] overflow-y-auto ${isDarkMode ? "bg-slate-900/20" : "bg-white"}`}>
-                    {salaryProfiles.length === 0 ? (
-                      <div className={`px-4 py-6 text-sm ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>No salary profiles yet.</div>
-                    ) : (
-                      salaryProfiles.map((profile) => (
-                        <div key={profile.id} className={`grid grid-cols-[1.2fr_.8fr_.8fr_.8fr] gap-3 px-4 py-3 text-sm border-t first:border-t-0 ${isDarkMode ? "border-slate-700 text-slate-200" : "border-slate-200 text-slate-700"}`}>
-                          <div>
-                            <p className="font-medium">{profile.employeeName}</p>
-                            <p className={`text-xs ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>{profile.employeeBiometricId}</p>
-                          </div>
-                          <span className="capitalize">{profile.employeeCategory}</span>
-                          <span>{formatOfficeLabel(profile.campus)}</span>
-                          <div className="flex items-center justify-end gap-2 whitespace-nowrap">
-                            <button type="button" onClick={() => applyEditingProfile(profile)} className="text-xs px-2.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white">Edit</button>
-                            <button type="button" onClick={() => handleDeleteProfile(profile)} disabled={profileDeletingId === profile.id} className="text-xs px-2.5 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-60">
-                              {profileDeletingId === profile.id ? <Loader className="w-3 h-3 animate-spin inline-block" /> : <Trash2 className="w-3 h-3 inline-block" />}
-                            </button>
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
           </div>
         </main>
       </div>

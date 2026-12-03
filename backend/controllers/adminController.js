@@ -6,9 +6,8 @@ import Message from "../models/Message.js";
 import AttendanceRecord from "../models/AttendanceRecord.js";
 import LeaveRecord from "../models/LeaveRecord.js";
 import { getShiftStartMinutes } from "../utils/attendanceSummary.js";
-import SalaryProfile from "../models/SalaryProfile.js";
 import { lookupMonthlySalary, parseSalaryGrade, parseSalaryStep, getStepCount } from "../utils/salarySchedule.js";
-import { getSalaryScheduleSettings, SALARY_GRADE_CATEGORIES } from "../utils/salaryGradeService.js";
+import { getSalaryScheduleSettings } from "../utils/salaryGradeService.js";
 import { isWorkDay, officialTimePayload } from "../utils/officialTime.js";
 import { getOfficialTimeConfig, resolveUserOfficialTime } from "../utils/officialTimeService.js";
 
@@ -651,19 +650,6 @@ export const updateUserSalaryGrade = async (req, res) => {
     const settings = await getSalaryScheduleSettings();
     const salary = salaryGrade ? lookupMonthlySalary({ grade: salaryGrade, step: salaryStep, settings }) : null;
 
-    // Keep the accounting salary profile in sync so payroll shows the same rate.
-    let profileSynced = false;
-    const biometricId = String(user.employeeBiometricId || "").trim();
-    if (biometricId && salary) {
-      const profile = await SalaryProfile.findOne({ where: { employeeBiometricId: biometricId } });
-      if (profile && SALARY_GRADE_CATEGORIES.includes(profile.employeeCategory)) {
-        profile.salaryGrade = salary.label;
-        profile.salaryGradeAmount = salary.monthlySalary;
-        await profile.save();
-        profileSynced = true;
-      }
-    }
-
     return res.json({
       message: salary
         ? `${user.CompleteName} is now ${salary.label} (₱${salary.monthlySalary.toLocaleString("en-PH")}/month).`
@@ -674,8 +660,7 @@ export const updateUserSalaryGrade = async (req, res) => {
         salaryStep: user.salaryStep,
         salaryGradeUpdatedAt: user.salaryGradeUpdatedAt
       },
-      salary,
-      profileSynced
+      salary
     });
   } catch (err) {
     return res.status(500).json({ error: err.message });

@@ -1,6 +1,6 @@
 import fs from "fs";
 import PDFDocument from "pdfkit";
-import { Op, fn, col, where } from "sequelize";
+import { Op, fn, col } from "sequelize";
 import AttendanceRecord from "../models/AttendanceRecord.js";
 import StaffNotification from "../models/StaffNotification.js";
 import User from "../models/User.js";
@@ -9,7 +9,7 @@ import { resolveEmployeeMatch } from "../utils/employeeIdentity.js";
 import { detectAttendanceAnomaly } from "../utils/anomalyDetection.js";
 import { buildAbsenceAlertMessage, hasExceededAbsenceLimit } from "../utils/absenceAlert.js";
 import { detectSuspiciousTimeIn } from "../utils/suspiciousTimeIn.js";
-import { buildCscForm48Groups } from "../utils/cscForm48Groups.js";
+import { buildCscForm48Groups, normalizeBiometricKey } from "../utils/cscForm48Groups.js";
 import { detectRepeatedLatePattern } from "../utils/repeatedLatePattern.js";
 import { detectSharedPunchPatterns } from "../utils/fakeAttendanceReview.js";
 import { detectSuddenScheduleInconsistencies } from "../utils/scheduleInconsistency.js";
@@ -1837,11 +1837,13 @@ export const exportCscForm48 = async (req, res) => {
       });
     }
 
+    // A date range (rather than YEAR()/MONTH()) is portable across SQL
+    // dialects and lets the database use the attendanceDate index.
+    const lastDayOfMonth = new Date(Date.UTC(requestedYear, requestedMonth, 0)).getUTCDate();
     const monthYearCondition = {
-      [Op.and]: [
-        where(fn("YEAR", col("attendanceDate")), requestedYear),
-        where(fn("MONTH", col("attendanceDate")), requestedMonth)
-      ]
+      attendanceDate: {
+        [Op.between]: [`${targetYearMonth}-01`, `${targetYearMonth}-${String(lastDayOfMonth).padStart(2, "0")}`]
+      }
     };
 
     const attendanceRecordConditions = [monthYearCondition];
@@ -1868,20 +1870,30 @@ export const exportCscForm48 = async (req, res) => {
     }));
     const registeredBiometricIds = new Set(
       exportEmployees
-        .map((employee) => String(employee.employeeBiometricId || "").trim())
+        .map((employee) => normalizeBiometricKey(employee.employeeBiometricId))
         .filter(Boolean)
     );
-    const selectedBiometricId = filteredUsers[0]?.employeeBiometricId;
+    const selectedBiometricKey = normalizeBiometricKey(filteredUsers[0]?.employeeBiometricId);
     const idOnlyRecords = monthlyRecords.filter((record) => {
-      const biometricId = String(record.employeeBiometricId || "").trim();
-      return biometricId && !registeredBiometricIds.has(biometricId) && !Number(record.matchedUserId)
-        && (!requestedEmployeeId || biometricId === String(selectedBiometricId || "").trim());
+      const biometricKey = normalizeBiometricKey(record.employeeBiometricId);
+      return biometricKey && !registeredBiometricIds.has(biometricKey) && !Number(record.matchedUserId)
+        && (!requestedEmployeeId || biometricKey === selectedBiometricKey);
     });
-    const groups = buildCscForm48Groups({
+    // Names for every account (admins included), so a DTR whose logs were
+    // never linked to an employee still prints the name rather than an ID.
+    const nameDirectory = (await User.findAll({ attributes: ["id", "employeeBiometricId", "CompleteName"] }))
+      .map((user) => ({ id: user.id, employeeBiometricId: user.employeeBiometricId, employeeName: user.CompleteName }));
+    const allGroups = buildCscForm48Groups({
       employees: exportEmployees,
       records: [...monthlyRecords, ...idOnlyRecords],
-      yearMonth: targetYearMonth
+      yearMonth: targetYearMonth,
+      nameDirectory
     });
+    // A single-employee export only contains that employee's form.
+    const groups = requestedEmployeeId
+      ? allGroups.filter((group) => Number(group.employeeId) === requestedEmployeeId
+        || (selectedBiometricKey && normalizeBiometricKey(group.employeeBiometricId) === selectedBiometricKey))
+      : allGroups;
 
     if (groups.length === 0) {
       return res.status(404).json({
@@ -1889,7 +1901,11 @@ export const exportCscForm48 = async (req, res) => {
       });
     }
 
-    const fileName = `csc-form-48-${targetYearMonth}.pdf`;
+    const nameSlug = (value) => String(value || "")
+      .normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase();
+    const singleName = groups.length === 1 ? nameSlug(groups[0].employeeName) : "";
+    const fileName = `csc-form-48-${targetYearMonth}${singleName ? `-${singleName}` : ""}.pdf`;
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
     res.setHeader("Pragma", "no-cache");
     res.setHeader("Expires", "0");

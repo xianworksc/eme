@@ -6,6 +6,9 @@ import Message from "../models/Message.js";
 import AttendanceRecord from "../models/AttendanceRecord.js";
 import LeaveRecord from "../models/LeaveRecord.js";
 import { getShiftStartMinutes } from "../utils/attendanceSummary.js";
+import SalaryProfile from "../models/SalaryProfile.js";
+import { lookupMonthlySalary, parseSalaryGrade, parseSalaryStep, getStepCount } from "../utils/salarySchedule.js";
+import { getSalaryScheduleSettings, SALARY_GRADE_CATEGORIES } from "../utils/salaryGradeService.js";
 
 const ASSIGNABLE_ROLES = ["admin", "staff", "hr", "accounting"];
 const WEEKDAY_LABELS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -605,6 +608,83 @@ export const updateUserFlexiTime = async (req, res) => {
   }
 };
 
+/**
+ * PUT /api/admin/users/:id/salary-grade  (admin or HR of the same office)
+ * Body: { salaryGrade: 1-33, salaryStep: 1-8 }  — send nulls to clear.
+ */
+export const updateUserSalaryGrade = async (req, res) => {
+  try {
+    const user = await User.findByPk(req.params.id);
+
+    if (!user) {
+      return res.status(404).json({ message: "User not found." });
+    }
+
+    if (!canManageUser(req.user, user)) {
+      return res.status(403).json({ message: "You can only manage employees within your campus." });
+    }
+
+    const rawGrade = req.body?.salaryGrade;
+    const rawStep = req.body?.salaryStep;
+    const clearing = (rawGrade === null || rawGrade === "") && (rawStep === null || rawStep === "" || rawStep === undefined);
+
+    let salaryGrade = null;
+    let salaryStep = null;
+
+    if (!clearing) {
+      salaryGrade = parseSalaryGrade(rawGrade);
+      if (!salaryGrade) {
+        return res.status(400).json({ message: "Salary grade must be between 1 and 33." });
+      }
+
+      salaryStep = parseSalaryStep(rawStep ?? 1, salaryGrade);
+      if (!salaryStep) {
+        return res.status(400).json({
+          message: `Step must be between 1 and ${getStepCount(salaryGrade)} for SG-${salaryGrade}.`
+        });
+      }
+    }
+
+    user.salaryGrade = salaryGrade;
+    user.salaryStep = salaryStep;
+    user.salaryGradeUpdatedAt = new Date();
+    user.salaryGradeUpdatedBy = req.user?.id || null;
+    await user.save();
+
+    const settings = await getSalaryScheduleSettings();
+    const salary = salaryGrade ? lookupMonthlySalary({ grade: salaryGrade, step: salaryStep, settings }) : null;
+
+    // Keep the accounting salary profile in sync so payroll shows the same rate.
+    let profileSynced = false;
+    const biometricId = String(user.employeeBiometricId || "").trim();
+    if (biometricId && salary) {
+      const profile = await SalaryProfile.findOne({ where: { employeeBiometricId: biometricId } });
+      if (profile && SALARY_GRADE_CATEGORIES.includes(profile.employeeCategory)) {
+        profile.salaryGrade = salary.label;
+        profile.salaryGradeAmount = salary.monthlySalary;
+        await profile.save();
+        profileSynced = true;
+      }
+    }
+
+    return res.json({
+      message: salary
+        ? `${user.CompleteName} is now ${salary.label} (₱${salary.monthlySalary.toLocaleString("en-PH")}/month).`
+        : `Salary grade cleared for ${user.CompleteName}.`,
+      user: {
+        id: user.id,
+        salaryGrade: user.salaryGrade,
+        salaryStep: user.salaryStep,
+        salaryGradeUpdatedAt: user.salaryGradeUpdatedAt
+      },
+      salary,
+      profileSynced
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+};
+
 export const importUsersFromCsv = async (req, res) => {
   try {
     if (!req.file) {
@@ -1069,6 +1149,21 @@ const EMPLOYEE_CATEGORY_LABELS = {
  * department). Admins see every employee; HR sees non-admin employees of
  * their own department/office (same scoping as the user list).
  */
+const buildSalaryGradeFields = (payload, settings) => {
+  const salary = payload.salaryGrade && payload.salaryStep
+    ? lookupMonthlySalary({ grade: payload.salaryGrade, step: payload.salaryStep, settings })
+    : null;
+
+  return {
+    salaryGrade: salary?.salaryGrade ?? null,
+    salaryStep: salary?.salaryStep ?? null,
+    salaryGradeLabel: salary?.label ?? null,
+    monthlySalary: salary?.monthlySalary ?? null,
+    salaryTranche: salary?.tranche ?? null,
+    salaryGradeUpdatedAt: payload.salaryGradeUpdatedAt || null
+  };
+};
+
 export const getEmployeeDirectory = async (req, res) => {
   try {
     const requesterRole = String(req.user?.role || "").trim().toLowerCase();
@@ -1100,10 +1195,15 @@ export const getEmployeeDirectory = async (req, res) => {
         "role",
         "verified",
         "isBanned",
-        "profilePicturePath"
+        "profilePicturePath",
+        "salaryGrade",
+        "salaryStep",
+        "salaryGradeUpdatedAt"
       ],
       order: [["CompleteName", "ASC"]]
     });
+
+    const salarySettings = await getSalaryScheduleSettings();
 
     const employees = rawUsers.map((user) => {
       const payload = withProfilePictureUrl(req, user);
@@ -1127,7 +1227,8 @@ export const getEmployeeDirectory = async (req, res) => {
         role: payload.role,
         verified: Boolean(payload.verified),
         isBanned: Boolean(payload.isBanned),
-        profilePictureUrl: payload.profilePictureUrl
+        profilePictureUrl: payload.profilePictureUrl,
+        ...buildSalaryGradeFields(payload, salarySettings)
       };
     });
 

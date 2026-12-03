@@ -1,18 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   AlertCircle,
+  BadgeCheck,
+  Banknote,
   Building2,
+  CheckCircle2,
   Contact,
   Layers,
-  LogOut,
-  Menu,
-  Moon,
   RefreshCw,
-  Sun,
   UserCheck,
-  Users,
-  X
+  Users
 } from "lucide-react";
 import DataTable from "datatables.net-react";
 import DT from "datatables.net-dt";
@@ -28,9 +26,10 @@ import "datatables.net-buttons-dt/css/buttons.dataTables.css";
 import "datatables.net-rowgroup-dt/css/rowGroup.dataTables.css";
 import "datatables.net-responsive-dt/css/responsive.dataTables.css";
 import PageSkeleton from "../components/PageSkeleton";
-import SidebarBranding from "../components/SidebarBranding";
-import { getSidebarNavigation } from "../components/sidebarNavigation";
-import { clearAuthSession, getAuthToken, getAuthUserFromToken } from "../utils/authSession";
+import AppShell from "../components/AppShell";
+import SalaryGradeModal from "../components/SalaryGradeModal";
+import { getAuthToken } from "../utils/authSession";
+import { fetchSalarySchedule, formatEffectiveDate, formatPeso } from "../utils/salaryGrades";
 import { getNetworkBasedSkeletonDelay, wait } from "../utils/networkSkeleton";
 import { formatDepartmentLabel, UNASSIGNED_DEPARTMENT_LABEL } from "../utils/departments";
 
@@ -94,7 +93,7 @@ const columns = [
     title: "Employee ID",
     type: "string",
     className: "dt-nowrap dt-left",
-    responsivePriority: 4,
+    responsivePriority: 5,
     render: (data, type) => {
       if (type !== "display") return data || "";
       return data ? `<span class="dt-mono">${escapeHtml(data)}</span>` : '<span class="dt-muted">Not set</span>';
@@ -118,14 +117,14 @@ const columns = [
   {
     data: "position",
     title: "Position",
-    responsivePriority: 3,
+    responsivePriority: 4,
     render: (data, type) => (type === "display" ? (data ? escapeHtml(data) : DASH) : data || "")
   },
   {
     data: "employeeCategory",
     title: "Category",
     className: "dt-nowrap",
-    responsivePriority: 5,
+    responsivePriority: 6,
     render: (data, type) => {
       const label = CATEGORY_LABELS[data] || "";
       if (type !== "display") return label;
@@ -133,10 +132,25 @@ const columns = [
     }
   },
   {
+    data: "salaryGrade",
+    title: "Salary Grade",
+    className: "dt-nowrap dt-left",
+    responsivePriority: 2,
+    render: (data, type, row) => {
+      // Sort by grade then step; unassigned rows sort first.
+      if (type === "sort" || type === "type") return data ? data * 10 + (row.salaryStep || 0) : 0;
+      const label = row.salaryGradeLabel || "";
+      if (type === "export") return label ? `${label} (${formatPeso(row.monthlySalary)})` : "";
+      if (type !== "display") return label ? `${label} SG${data} ${row.monthlySalary || ""}` : "";
+      if (!label) return '<span class="dt-badge dt-badge--neutral">Not assigned</span>';
+      return `<div class="dt-sg"><span class="dt-sg__label">SG-${escapeHtml(data)} <span class="dt-sg__step">Step ${escapeHtml(row.salaryStep)}</span></span><span class="dt-sg__amount">${escapeHtml(formatPeso(row.monthlySalary))}/mo</span></div>`;
+    }
+  },
+  {
     data: "shiftSchedule",
     title: "Schedule",
     className: "dt-nowrap",
-    responsivePriority: 7,
+    responsivePriority: 8,
     render: (data, type, row) => {
       const text = [data, row.flexiTime ? "Flexi-time" : ""].filter(Boolean).join(" · ");
       if (type !== "display") return text;
@@ -148,14 +162,14 @@ const columns = [
     data: "contactNumber",
     title: "Contact No.",
     className: "dt-nowrap",
-    responsivePriority: 8,
+    responsivePriority: 9,
     render: (data, type) => (type === "display" ? (data ? escapeHtml(data) : DASH) : data || "")
   },
   {
     data: "role",
     title: "Role",
     className: "dt-nowrap",
-    responsivePriority: 6,
+    responsivePriority: 7,
     render: (data, type) => {
       const label = ROLE_LABELS[String(data || "").toLowerCase()] || data || "";
       return type === "display" ? `<span class="dt-badge dt-badge--neutral">${escapeHtml(label)}</span>` : label;
@@ -165,28 +179,38 @@ const columns = [
     data: null,
     title: "Status",
     className: "dt-nowrap",
-    responsivePriority: 2,
+    responsivePriority: 3,
     render: (data, type, row) => {
       const status = row.isBanned ? "Banned" : row.verified ? "Active" : "Unverified";
       if (type !== "display") return status;
       const variant = row.isBanned ? "danger" : row.verified ? "success" : "warning";
       return `<span class="dt-status dt-status--${variant}"><span class="dt-status__dot"></span>${status}</span>`;
     }
+  },
+  {
+    data: null,
+    title: "",
+    name: "actions",
+    orderable: false,
+    searchable: false,
+    className: "dt-nowrap dt-actions-cell",
+    responsivePriority: 1,
+    // Click is handled by event delegation on the table wrapper.
+    render: (data, type, row) =>
+      type === "display"
+        ? `<button type="button" class="dt-action-btn" data-sg-edit="${escapeHtml(row.id)}" title="Set salary grade for ${escapeHtml(row.CompleteName)}">${row.salaryGrade ? "Edit SG" : "Set SG"}</button>`
+        : ""
   }
 ];
 
 const exportOptions = {
-  columns: [0, 1, 2, 3, 4, 5, 6, 7, 8],
+  columns: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
   orthogonal: "export"
 };
 
 export default function EmployeeDirectory() {
   const navigate = useNavigate();
-  const location = useLocation();
   const API = import.meta.env.VITE_API_URL;
-  const authUser = getAuthUserFromToken();
-  const role = authUser?.role || "admin";
-  const navItems = getSidebarNavigation(role);
 
   const [isDarkMode, setIsDarkMode] = useState(() => {
     const savedTheme = localStorage.getItem("theme");
@@ -197,17 +221,26 @@ export default function EmployeeDirectory() {
 
     return window.matchMedia("(prefers-color-scheme: dark)").matches;
   });
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [pageLoading, setPageLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [employees, setEmployees] = useState([]);
   const [selectedDepartment, setSelectedDepartment] = useState(ALL_DEPARTMENTS);
   const [groupByDepartment, setGroupByDepartment] = useState(true);
+  const [onlyWithoutGrade, setOnlyWithoutGrade] = useState(false);
+  const [salarySchedule, setSalarySchedule] = useState(null);
+  const [editingEmployee, setEditingEmployee] = useState(null);
 
   useEffect(() => {
     localStorage.setItem("theme", isDarkMode ? "dark" : "light");
   }, [isDarkMode]);
+
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timer = window.setTimeout(() => setNotice(""), 5000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   const loadEmployees = useCallback(async ({ initial = false } = {}) => {
     const token = getAuthToken();
@@ -227,7 +260,12 @@ export default function EmployeeDirectory() {
       const request = fetch(`${API}/api/admin/employees`, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      const [res] = await Promise.all([request, initial ? wait(getNetworkBasedSkeletonDelay()) : null]);
+      const scheduleRequest = fetchSalarySchedule(API).catch(() => null);
+      const [res, schedule] = await Promise.all([
+        request,
+        scheduleRequest,
+        initial ? wait(getNetworkBasedSkeletonDelay()) : null
+      ]);
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
@@ -241,6 +279,7 @@ export default function EmployeeDirectory() {
       }));
 
       setEmployees(rows);
+      if (schedule) setSalarySchedule(schedule);
     } catch {
       setError("Connection error while loading employees.");
     } finally {
@@ -270,15 +309,21 @@ export default function EmployeeDirectory() {
   }, [employees]);
 
   const tableData = useMemo(
-    () => (selectedDepartment === ALL_DEPARTMENTS ? employees : employees.filter((employee) => employee.departmentLabel === selectedDepartment)),
-    [employees, selectedDepartment]
+    () =>
+      employees.filter(
+        (employee) =>
+          (selectedDepartment === ALL_DEPARTMENTS || employee.departmentLabel === selectedDepartment) &&
+          (!onlyWithoutGrade || !employee.salaryGrade)
+      ),
+    [employees, selectedDepartment, onlyWithoutGrade]
   );
 
   const stats = useMemo(() => ({
     total: employees.length,
     departments: departments.filter((department) => department.label !== UNASSIGNED_DEPARTMENT_LABEL).length,
     active: employees.filter((employee) => employee.verified && !employee.isBanned).length,
-    regular: employees.filter((employee) => employee.employeeCategory === "regular").length
+    regular: employees.filter((employee) => employee.employeeCategory === "regular").length,
+    graded: employees.filter((employee) => employee.salaryGrade).length
   }), [employees, departments]);
 
   // Export title follows the department filter (read at export time).
@@ -328,7 +373,7 @@ export default function EmployeeDirectory() {
             { extend: "csvHtml5", text: "CSV", exportOptions, title, filename: "employee-directory" },
             { extend: "excelHtml5", text: "Excel", exportOptions, title, filename: "employee-directory" },
             { extend: "print", text: "Print", exportOptions, title },
-            { extend: "colvis", text: "Columns", columns: ":not(:first-child)" }
+            { extend: "colvis", text: "Columns", columns: ":not(:first-child):not(:last-child)" }
           ]
         },
         topEnd: "search",
@@ -338,9 +383,36 @@ export default function EmployeeDirectory() {
     };
   }, [groupByDepartment]);
 
-  const handleLogout = () => {
-    clearAuthSession();
-    navigate("/");
+  // Delegated click handler for the "Set SG" buttons rendered by DataTables
+  // (works for Responsive child rows too).
+  const handleTableClick = (event) => {
+    const button = event.target.closest("[data-sg-edit]");
+    if (!button) return;
+    const employee = employees.find((item) => String(item.id) === button.getAttribute("data-sg-edit"));
+    if (employee) setEditingEmployee(employee);
+  };
+
+  const handleSalaryGradeSaved = (result) => {
+    const salary = result?.salary || null;
+    const userId = result?.user?.id;
+
+    setEmployees((current) =>
+      current.map((employee) =>
+        employee.id === userId
+          ? {
+              ...employee,
+              salaryGrade: salary?.salaryGrade ?? null,
+              salaryStep: salary?.salaryStep ?? null,
+              salaryGradeLabel: salary?.label ?? null,
+              monthlySalary: salary?.monthlySalary ?? null,
+              salaryTranche: salary?.tranche ?? null,
+              salaryGradeUpdatedAt: result?.user?.salaryGradeUpdatedAt ?? null
+            }
+          : employee
+      )
+    );
+    setEditingEmployee(null);
+    setNotice(`${result?.message || "Salary grade saved."}${result?.profileSynced ? " Salary profile updated." : ""}`);
   };
 
   if (pageLoading) {
@@ -349,57 +421,15 @@ export default function EmployeeDirectory() {
 
   const strong = isDarkMode ? "text-white" : "text-slate-900";
   const muted = isDarkMode ? "text-slate-400" : "text-slate-500";
-  const cardClass = isDarkMode ? "border-slate-700 bg-slate-800" : "border-slate-200 bg-white";
-
-  const renderNav = (onNavigate) => (
-    <nav className="ui-nav space-y-2">
-      {navItems.map((item) => {
-        const Icon = item.icon;
-        const isActive = location.pathname === item.to;
-
-        return (
-          <Link
-            key={item.to}
-            to={item.to}
-            onClick={onNavigate}
-            className={`ui-nav-link ${isActive ? "is-active" : ""} group flex items-center gap-3 rounded-xl border px-3 py-3 transition-all ${
-              isActive
-                ? "border-green-600 bg-green-600 text-white shadow-lg shadow-green-600/20"
-                : isDarkMode
-                  ? "border-slate-800 bg-slate-800/40 text-slate-200 hover:border-slate-700 hover:bg-slate-800"
-                  : "border-slate-200 bg-slate-50 text-slate-700 hover:border-green-200 hover:bg-green-50"
-            }`}
-          >
-            <span className={`inline-flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
-              isActive ? "bg-white/20" : isDarkMode ? "bg-slate-700 text-slate-200" : "bg-white text-slate-600 group-hover:bg-green-100"
-            }`}>
-              <Icon className="w-4 h-4" />
-            </span>
-            <span className="text-sm font-medium">{item.label}</span>
-          </Link>
-        );
-      })}
-    </nav>
-  );
-
-  const logoutButton = (
-    <button
-      type="button"
-      onClick={handleLogout}
-      className="w-full mt-4 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium transition-colors"
-    >
-      <LogOut className="w-4 h-4" />
-      Logout
-    </button>
-  );
-
-  const brandHeaderClass = `px-5 py-6 border-b ${isDarkMode ? "border-slate-800 bg-gradient-to-br from-green-950 to-slate-900" : "border-slate-200 bg-gradient-to-br from-green-50 via-white to-amber-50"}`;
+  const scheduleMeta = salarySchedule?.schedule;
+  const adoptionRate = Number(scheduleMeta?.adoptionRate ?? 100);
 
   const statCards = [
     { label: "Total employees", value: stats.total, icon: Users, tone: isDarkMode ? "bg-emerald-500/15 text-emerald-300" : "bg-emerald-50 text-emerald-600" },
     { label: "Departments", value: stats.departments, icon: Building2, tone: isDarkMode ? "bg-blue-500/15 text-blue-300" : "bg-blue-50 text-blue-600" },
     { label: "Active accounts", value: stats.active, icon: UserCheck, tone: isDarkMode ? "bg-green-500/15 text-green-300" : "bg-green-50 text-green-600" },
-    { label: "Regular employees", value: stats.regular, icon: Contact, tone: isDarkMode ? "bg-amber-500/15 text-amber-300" : "bg-amber-50 text-amber-600" }
+    { label: "Regular employees", value: stats.regular, icon: Contact, tone: isDarkMode ? "bg-amber-500/15 text-amber-300" : "bg-amber-50 text-amber-600" },
+    { label: "With salary grade", value: `${stats.graded}/${stats.total}`, icon: Banknote, tone: isDarkMode ? "bg-violet-500/15 text-violet-300" : "bg-violet-50 text-violet-600" }
   ];
 
   const chipClass = (active) =>
@@ -414,170 +444,145 @@ export default function EmployeeDirectory() {
   const chipCountClass = (active) =>
     `rounded-full px-1.5 text-xs ${active ? "bg-white/20" : isDarkMode ? "bg-slate-600 text-slate-200" : "bg-slate-100 text-slate-600"}`;
 
+  const toggle = (checked, onChange, label, icon) => (
+    <label className={`inline-flex cursor-pointer select-none items-center gap-2 text-sm ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>
+      {icon}
+      {label}
+      <span className="relative inline-flex items-center">
+        <input type="checkbox" className="peer sr-only" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+        <span className={`h-5 w-9 rounded-full transition-colors peer-checked:bg-emerald-600 peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-500 ${isDarkMode ? "bg-slate-600" : "bg-slate-300"}`}></span>
+        <span className="absolute left-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform peer-checked:translate-x-4"></span>
+      </span>
+    </label>
+  );
+
   return (
-    <div className={`ui-shell ${isDarkMode ? "ui-dark" : ""} min-h-screen p-3 md:p-4 ${isDarkMode ? "bg-slate-950" : "bg-slate-100"}`}>
-      {isSidebarOpen && (
-        <div className="fixed inset-0 z-40 md:hidden">
-          <div className="absolute inset-0 bg-black/50" onClick={() => setIsSidebarOpen(false)}></div>
-          <aside className={`ui-sidebar absolute left-0 top-0 h-full w-80 overflow-y-auto border-r shadow-2xl ${isDarkMode ? "bg-slate-800 border-slate-700" : "bg-white border-slate-200"}`}>
-            <div className={brandHeaderClass}>
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0 flex-1"><SidebarBranding dark={isDarkMode} /></div>
-                <button
-                  type="button"
-                  onClick={() => setIsSidebarOpen(false)}
-                  aria-label="Close navigation"
-                  className={`rounded-lg border p-1.5 ${isDarkMode ? "border-slate-600 text-slate-200" : "border-slate-300 text-slate-700"}`}
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-            <div className="p-4">
-              {renderNav(() => setIsSidebarOpen(false))}
-              {logoutButton}
-            </div>
-          </aside>
-        </div>
+    <AppShell
+      isDarkMode={isDarkMode}
+      onToggleDarkMode={() => setIsDarkMode((prev) => !prev)}
+      title="Employee Directory"
+      subtitle="All employees, organised by department."
+      icon={Contact}
+      headerActions={(
+        <button
+          type="button"
+          onClick={() => loadEmployees()}
+          disabled={refreshing}
+          className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors disabled:opacity-60 ${isDarkMode ? "border-slate-600 bg-slate-700 text-slate-200 hover:bg-slate-600" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"}`}
+        >
+          <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
+          Refresh
+        </button>
       )}
-
-      <div className="ui-layout max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-[288px_minmax(0,1fr)] gap-4 items-start">
-        <aside className={`ui-sidebar sticky top-4 hidden h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)] self-start overflow-y-auto rounded-3xl border shadow-sm md:block ${isDarkMode ? "bg-slate-800 border-slate-700" : "bg-white border-slate-200"}`}>
-          <div className={brandHeaderClass}>
-            <SidebarBranding dark={isDarkMode} />
+      overlay={editingEmployee && scheduleMeta ? (
+        <SalaryGradeModal
+          API={API}
+          employee={editingEmployee}
+          schedule={scheduleMeta}
+          isDarkMode={isDarkMode}
+          onClose={() => setEditingEmployee(null)}
+          onSaved={handleSalaryGradeSaved}
+        />
+      ) : null}
+    >
+      <div className="space-y-5 p-5 md:p-6">
+        {error && (
+          <div className={`flex items-start gap-2 rounded-xl border p-3 text-sm ${isDarkMode ? "border-red-500/30 bg-red-500/10 text-red-200" : "border-red-200 bg-red-50 text-red-700"}`} role="alert">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            {error}
           </div>
-          <div className="p-4">
-            {renderNav()}
-            {logoutButton}
-          </div>
-        </aside>
+        )}
 
-        <main className={`ui-main min-w-0 rounded-2xl border shadow-sm overflow-hidden ${cardClass}`}>
-          <div className={`flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4 md:px-6 ${isDarkMode ? "border-slate-700" : "border-slate-200"}`}>
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setIsSidebarOpen(true)}
-                aria-label="Open navigation menu"
-                className={`inline-flex items-center justify-center rounded-lg border p-2 md:hidden ${isDarkMode ? "border-slate-600 bg-slate-700 text-slate-200" : "border-slate-300 bg-white text-slate-700"}`}
-              >
-                <Menu className="w-4 h-4" />
-              </button>
-              <div className={`flex h-11 w-11 items-center justify-center rounded-xl ${isDarkMode ? "bg-emerald-500/15 text-emerald-300" : "bg-emerald-50 text-emerald-600"}`}>
-                <Contact className="h-5 w-5" />
+        {notice && (
+          <div className={`flex items-start gap-2 rounded-xl border p-3 text-sm ${isDarkMode ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`} role="status">
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+            {notice}
+          </div>
+        )}
+
+        <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+          {statCards.map((card) => {
+            const Icon = card.icon;
+            return (
+              <div key={card.label} className={`flex items-center gap-3 rounded-xl border p-4 ${isDarkMode ? "border-slate-700 bg-slate-900/40" : "border-slate-200 bg-slate-50"}`}>
+                <span className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${card.tone}`}>
+                  <Icon className="h-5 w-5" />
+                </span>
+                <div className="min-w-0">
+                  <p className={`text-xs ${muted}`}>{card.label}</p>
+                  <p className={`text-xl font-bold ${strong}`}>{card.value}</p>
+                </div>
               </div>
-              <div>
-                <h1 className={`text-xl md:text-2xl font-bold ${strong}`}>Employee Directory</h1>
-                <p className={`text-sm ${muted}`}>All employees, organised by department.</p>
-              </div>
+            );
+          })}
+        </section>
+
+        {scheduleMeta && (
+          <section className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${isDarkMode ? "border-violet-500/30 bg-violet-500/10 text-violet-100" : "border-violet-200 bg-violet-50 text-violet-900"}`}>
+            <p className="flex items-center gap-2">
+              <Banknote className="h-4 w-4 shrink-0" />
+              <span>
+                Salary grades are priced from the <strong>{scheduleMeta.label}</strong> ({scheduleMeta.legalBasis}), effective {formatEffectiveDate(scheduleMeta.effectiveDate)}
+                {adoptionRate < 100 ? <> at <strong>{adoptionRate}%</strong></> : null}. Payroll uses the employee&apos;s grade and step automatically.
+              </span>
+            </p>
+            <Link to="/salary-grades" className="font-semibold underline-offset-2 hover:underline">
+              View salary schedule →
+            </Link>
+          </section>
+        )}
+
+        <section className={`rounded-xl border p-4 ${isDarkMode ? "border-slate-700 bg-slate-900/40" : "border-slate-200 bg-slate-50"}`}>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <p className={`text-sm font-semibold ${strong}`}>Filter by department</p>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+              {toggle(onlyWithoutGrade, setOnlyWithoutGrade, "No salary grade yet", <BadgeCheck className="h-4 w-4" />)}
+              {toggle(groupByDepartment, setGroupByDepartment, "Group rows by department", <Layers className="h-4 w-4" />)}
             </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => loadEmployees()}
-                disabled={refreshing}
-                className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors disabled:opacity-60 ${isDarkMode ? "border-slate-600 bg-slate-700 text-slate-200 hover:bg-slate-600" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"}`}
-              >
-                <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
-                Refresh
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsDarkMode((prev) => !prev)}
-                className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors ${isDarkMode ? "border-slate-600 bg-slate-700 text-slate-200 hover:bg-slate-600" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"}`}
-              >
-                {isDarkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-                {isDarkMode ? "Light" : "Dark"}
-              </button>
-            </div>
           </div>
-
-          <div className="space-y-5 p-5 md:p-6">
-            {error && (
-              <div className={`flex items-start gap-2 rounded-xl border p-3 text-sm ${isDarkMode ? "border-red-500/30 bg-red-500/10 text-red-200" : "border-red-200 bg-red-50 text-red-700"}`} role="alert">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                {error}
-              </div>
-            )}
-
-            <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              {statCards.map((card) => {
-                const Icon = card.icon;
-                return (
-                  <div key={card.label} className={`flex items-center gap-3 rounded-xl border p-4 ${isDarkMode ? "border-slate-700 bg-slate-900/40" : "border-slate-200 bg-slate-50"}`}>
-                    <span className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${card.tone}`}>
-                      <Icon className="h-5 w-5" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className={`text-xs ${muted}`}>{card.label}</p>
-                      <p className={`text-xl font-bold ${strong}`}>{card.value}</p>
-                    </div>
-                  </div>
-                );
-              })}
-            </section>
-
-            <section className={`rounded-xl border p-4 ${isDarkMode ? "border-slate-700 bg-slate-900/40" : "border-slate-200 bg-slate-50"}`}>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                <p className={`text-sm font-semibold ${strong}`}>Filter by department</p>
-                <label className={`inline-flex cursor-pointer select-none items-center gap-2 text-sm ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>
-                  <Layers className="h-4 w-4" />
-                  Group rows by department
-                  <span className="relative inline-flex items-center">
-                    <input
-                      type="checkbox"
-                      className="peer sr-only"
-                      checked={groupByDepartment}
-                      onChange={(event) => setGroupByDepartment(event.target.checked)}
-                    />
-                    <span className={`h-5 w-9 rounded-full transition-colors peer-checked:bg-emerald-600 peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-500 ${isDarkMode ? "bg-slate-600" : "bg-slate-300"}`}></span>
-                    <span className="absolute left-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform peer-checked:translate-x-4"></span>
-                  </span>
-                </label>
-              </div>
-              <div className="flex flex-wrap gap-2" role="tablist" aria-label="Departments">
+          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Departments">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selectedDepartment === ALL_DEPARTMENTS}
+              onClick={() => setSelectedDepartment(ALL_DEPARTMENTS)}
+              className={chipClass(selectedDepartment === ALL_DEPARTMENTS)}
+            >
+              All departments
+              <span className={chipCountClass(selectedDepartment === ALL_DEPARTMENTS)}>{employees.length}</span>
+            </button>
+            {departments.map((department) => {
+              const active = selectedDepartment === department.label;
+              return (
                 <button
+                  key={department.label}
                   type="button"
                   role="tab"
-                  aria-selected={selectedDepartment === ALL_DEPARTMENTS}
-                  onClick={() => setSelectedDepartment(ALL_DEPARTMENTS)}
-                  className={chipClass(selectedDepartment === ALL_DEPARTMENTS)}
+                  aria-selected={active}
+                  onClick={() => setSelectedDepartment(department.label)}
+                  className={chipClass(active)}
                 >
-                  All departments
-                  <span className={chipCountClass(selectedDepartment === ALL_DEPARTMENTS)}>{employees.length}</span>
+                  {department.label}
+                  <span className={chipCountClass(active)}>{department.count}</span>
                 </button>
-                {departments.map((department) => {
-                  const active = selectedDepartment === department.label;
-                  return (
-                    <button
-                      key={department.label}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => setSelectedDepartment(department.label)}
-                      className={chipClass(active)}
-                    >
-                      {department.label}
-                      <span className={chipCountClass(active)}>{department.count}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-
-            <section className={`employee-dt rounded-xl border p-3 md:p-4 ${isDarkMode ? "border-slate-700 bg-slate-900/40" : "border-slate-200 bg-white"}`}>
-              <DataTable
-                key={groupByDepartment ? "grouped" : "flat"}
-                data={tableData}
-                columns={columns}
-                options={tableOptions}
-                className="display compact-rows"
-              />
-            </section>
+              );
+            })}
           </div>
-        </main>
+        </section>
+
+        <section
+          className={`employee-dt rounded-xl border p-3 md:p-4 ${isDarkMode ? "border-slate-700 bg-slate-900/40" : "border-slate-200 bg-white"}`}
+          onClick={handleTableClick}
+        >
+          <DataTable
+            key={groupByDepartment ? "grouped" : "flat"}
+            data={tableData}
+            columns={columns}
+            options={tableOptions}
+            className="display compact-rows"
+          />
+        </section>
       </div>
-    </div>
+    </AppShell>
   );
 }

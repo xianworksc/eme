@@ -14,7 +14,8 @@ import {
   updateUserFlexiTime,
   getNextAbsenceForecast,
   importUsersFromCsv,
-  getEmployeeDirectory
+  getEmployeeDirectory,
+  updateUserSalaryGrade
 } from "../controllers/adminController.js";
 
 const router = express.Router();
@@ -29,6 +30,7 @@ router.put("/users/:id/unban", adminOrHrOnly, unbanUser);
 router.put("/users/:id/toggle-verify", adminOrHrOnly, toggleUserVerification);
 router.put("/users/:id/biometric-id", adminOrHrOnly, updateUserBiometricId);
 router.put("/users/:id/flexi-time", adminOrHrOnly, updateUserFlexiTime);
+router.put("/users/:id/salary-grade", adminOrHrOnly, updateUserSalaryGrade);
 
 router.use(adminOnly);
 

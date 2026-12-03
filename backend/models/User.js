@@ -47,6 +47,24 @@ const User = sequelize.define(
       allowNull: false,
       defaultValue: false
     },
+    // Philippine government Salary Grade (1–33) and Step (1–8) assigned by
+    // HR/admin; priced from utils/salarySchedule.js for payroll.
+    salaryGrade: {
+      type: DataTypes.INTEGER,
+      allowNull: true
+    },
+    salaryStep: {
+      type: DataTypes.INTEGER,
+      allowNull: true
+    },
+    salaryGradeUpdatedAt: {
+      type: DataTypes.DATE,
+      allowNull: true
+    },
+    salaryGradeUpdatedBy: {
+      type: DataTypes.INTEGER,
+      allowNull: true
+    },
     campus: {
       type: DataTypes.STRING,
       allowNull: false

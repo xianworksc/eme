@@ -433,3 +433,68 @@ html[data-ui-theme="adminlte"] .employee-dt .dt-badge {
 	letter-spacing: 0.05em;
 	text-transform: uppercase;
 }
+
+/* ---- Salary grade cell + row action ------------------------------------ */
+.employee-dt .dt-sg {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+.employee-dt .dt-sg__label {
+  font-weight: 600;
+  color: var(--edt-strong);
+}
+.employee-dt .dt-sg__step {
+  font-weight: 500;
+  color: var(--color-slate-500);
+}
+.employee-dt .dt-sg__amount {
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-emerald-700);
+}
+.ui-dark .employee-dt .dt-sg__step { color: var(--color-slate-400); }
+.ui-dark .employee-dt .dt-sg__amount { color: var(--color-emerald-300); }
+
+.employee-dt td.dt-actions-cell { text-align: right; }
+.employee-dt .dt-action-btn {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--color-emerald-600);
+  border-radius: 0.5rem;
+  padding: 0.25rem 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-emerald-700);
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s, color 0.15s;
+}
+.employee-dt .dt-action-btn:hover,
+.employee-dt .dt-action-btn:focus-visible {
+  background: var(--color-emerald-600);
+  color: #fff;
+  outline: none;
+}
+.ui-dark .employee-dt .dt-action-btn {
+  border-color: var(--color-emerald-500);
+  color: var(--color-emerald-300);
+}
+.ui-dark .employee-dt .dt-action-btn:hover,
+.ui-dark .employee-dt .dt-action-btn:focus-visible {
+  background: var(--color-emerald-600);
+  color: #fff;
+}
+html[data-ui-theme="adminlte"] .employee-dt .dt-action-btn { border-radius: 0.25rem; }
+
+/* ---- Salary schedule matrix ------------------------------------------- */
+.employee-dt td.dt-money,
+.employee-dt th.dt-money { text-align: right; font-variant-numeric: tabular-nums; }
+.employee-dt td.dt-sg-grade { font-weight: 700; }
+.employee-dt tr.sg-row-highlight td { background: color-mix(in oklab, var(--color-emerald-500) 10%, transparent); }
+.employee-dt td.sg-cell-highlight {
+  background: var(--color-emerald-600) !important;
+  color: #fff;
+  font-weight: 700;
+}

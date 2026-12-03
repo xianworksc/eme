@@ -6,6 +6,13 @@ import AttendanceRecord from "../models/AttendanceRecord.js";
 import LeaveRecord from "../models/LeaveRecord.js";
 import User from "../models/User.js";
 import { calculatePayrollLeaveDays } from "../utils/payrollLeaveRules.js";
+import { lookupMonthlySalary } from "../utils/salarySchedule.js";
+import {
+  applyAssignedSalary,
+  describeAssignedSalary,
+  getSalaryScheduleSettings,
+  resolveAssignedSalary
+} from "../utils/salaryGradeService.js";
 
 const VALID_CAMPUSES = [
   "tourism",
@@ -54,6 +61,13 @@ const parseCount = (value) => {
   }
 
   return Math.max(0, Math.floor(parsed));
+};
+
+// Free-text grades are upper-cased ("sg-11" -> "SG-11"); the canonical
+// "SG-11 Step 2" label produced by the salary schedule is kept as-is.
+const normalizeSalaryGradeLabel = (value) => {
+  const text = String(value ?? "").trim();
+  return /^SG-\d{1,2} Step \d$/.test(text) ? text : text.toUpperCase();
 };
 
 const roundMoney = (value) => Number((Number(value || 0)).toFixed(2));
@@ -304,9 +318,23 @@ const payrollFinalizationIssue = (resolution) => {
   return "";
 };
 
+/**
+ * Replaces the salary grade/amount in a payroll payload with the Salary Grade
+ * and Step that HR/admin assigned to the employee, priced from the schedule in
+ * effect at the start of the pay period.
+ */
+const withAssignedSalary = async (payload, date) => {
+  const assigned = await resolveAssignedSalary({
+    employeeBiometricId: payload?.employeeBiometricId,
+    date: date || payload?.payPeriodStart
+  });
+  const { payload: nextPayload, applied } = applyAssignedSalary(payload, assigned);
+  return { payload: nextPayload, salaryGradeInfo: describeAssignedSalary(assigned, applied) };
+};
+
 const computeSalaryBreakdown = (payload, fallback = {}) => {
   const employeeCategory = String(payload?.employeeCategory ?? fallback.employeeCategory ?? "regular").trim().toLowerCase();
-  const salaryGrade = String(payload?.salaryGrade ?? fallback.salaryGrade ?? "").trim().toUpperCase();
+  const salaryGrade = normalizeSalaryGradeLabel(payload?.salaryGrade ?? fallback.salaryGrade);
   const salaryGradeAmount = Math.max(0, parseNumber(payload?.salaryGradeAmount ?? fallback.salaryGradeAmount) || 0);
   const workingDays = parseCount(payload?.workingDays ?? fallback.workingDays);
   const presentDays = parseCount(payload?.presentDays ?? fallback.presentDays);
@@ -717,15 +745,24 @@ export const previewSalaryComputation = async (req, res) => {
         payPeriodEnd: payload.payPeriodEnd
       });
     }
-    const result = computeSalaryBreakdown({ ...payload, ...(payrollResolution?.payrollData || {}) });
+    const { payload: pricedPayload, salaryGradeInfo } = await withAssignedSalary({
+      ...payload,
+      ...(payrollResolution?.payrollData || {})
+    });
+    const result = computeSalaryBreakdown(pricedPayload);
 
     if (result.error) {
-      return res.status(400).json({ message: result.error });
+      return res.status(400).json({ message: result.error, salaryGradeInfo });
     }
 
     const computation = result.computation;
 
-    res.json({ computation, attendance: payrollResolution?.attendance || null, leavePayroll: payrollResolution?.leavePayroll || null });
+    res.json({
+      computation,
+      salaryGradeInfo,
+      attendance: payrollResolution?.attendance || null,
+      leavePayroll: payrollResolution?.leavePayroll || null
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -763,9 +800,10 @@ export const getSalaryProfiles = async (req, res) => {
     if (campusFilter) employeeWhere.campus = campusFilter;
     const userRows = await User.findAll({
       where: employeeWhere,
-      attributes: ["id", "CompleteName", "employeeBiometricId", "campus", "department", "employeeCategory"],
+      attributes: ["id", "CompleteName", "employeeBiometricId", "campus", "department", "employeeCategory", "salaryGrade", "salaryStep"],
       order: [["CompleteName", "ASC"]]
     });
+    const salarySettings = await getSalaryScheduleSettings();
     const employees = userRows
       .filter((user) => String(user.employeeBiometricId || "").trim())
       .map((user) => ({
@@ -774,10 +812,13 @@ export const getSalaryProfiles = async (req, res) => {
         employeeBiometricId: String(user.employeeBiometricId).trim(),
         campus: user.campus,
         department: user.department,
-        employeeCategory: user.employeeCategory
+        employeeCategory: user.employeeCategory,
+        assignedSalary: user.salaryGrade && user.salaryStep
+          ? lookupMonthlySalary({ grade: user.salaryGrade, step: user.salaryStep, settings: salarySettings })
+          : null
       }));
 
-    res.json({ profiles, employees });
+    res.json({ profiles, employees, salarySettings });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -794,8 +835,13 @@ export const createSalaryProfile = async (req, res) => {
     const employeeBiometricId = String(req.body?.employeeBiometricId || "").trim();
     const employeeName = String(req.body?.employeeName || "").trim();
     const employeeCategory = String(req.body?.employeeCategory || "").trim().toLowerCase();
-    const salaryGrade = String(req.body?.salaryGrade || "").trim().toUpperCase();
-    const salaryGradeAmount = Math.max(0, parseNumber(req.body?.salaryGradeAmount) || 0);
+    const employeeBiometricIdForGrade = String(req.body?.employeeBiometricId || "").trim();
+    const { payload: gradedBody } = await withAssignedSalary(
+      { ...(req.body || {}), employeeBiometricId: employeeBiometricIdForGrade, employeeCategory },
+      new Date()
+    );
+    const salaryGrade = normalizeSalaryGradeLabel(gradedBody?.salaryGrade);
+    const salaryGradeAmount = Math.max(0, parseNumber(gradedBody?.salaryGradeAmount) || 0);
     const dailyRate = Math.max(0, parseNumber(req.body?.dailyRate) || 0);
     const defaultAllowance = Math.max(0, parseNumber(req.body?.defaultAllowance) || 0);
     const defaultTaxDeduction = Math.max(0, parseNumber(req.body?.defaultTaxDeduction) || 0);
@@ -881,8 +927,14 @@ export const updateSalaryProfile = async (req, res) => {
 
     const employeeName = String(req.body?.employeeName || profile.employeeName).trim();
     const employeeCategory = String(req.body?.employeeCategory || profile.employeeCategory).trim().toLowerCase();
-    const salaryGrade = String(req.body?.salaryGrade ?? profile.salaryGrade ?? "").trim().toUpperCase();
-    const salaryGradeAmount = Math.max(0, parseNumber(req.body?.salaryGradeAmount ?? profile.salaryGradeAmount) || 0);
+    const { payload: gradedBody } = await withAssignedSalary({
+      salaryGrade: req.body?.salaryGrade ?? profile.salaryGrade,
+      salaryGradeAmount: req.body?.salaryGradeAmount ?? profile.salaryGradeAmount,
+      employeeBiometricId: profile.employeeBiometricId,
+      employeeCategory
+    }, new Date());
+    const salaryGrade = normalizeSalaryGradeLabel(gradedBody.salaryGrade);
+    const salaryGradeAmount = Math.max(0, parseNumber(gradedBody.salaryGradeAmount) || 0);
     const dailyRate = Math.max(0, parseNumber(req.body?.dailyRate ?? profile.dailyRate) || 0);
     const defaultAllowance = Math.max(0, parseNumber(req.body?.defaultAllowance ?? profile.defaultAllowance) || 0);
     const defaultTaxDeduction = Math.max(0, parseNumber(req.body?.defaultTaxDeduction ?? profile.defaultTaxDeduction) || 0);
@@ -993,7 +1045,7 @@ export const autofillSalaryFromAttendance = async (req, res) => {
     });
     const attendanceCounts = payrollResolution.attendance;
 
-    const suggested = {
+    const baseSuggestion = {
       employeeName: profile.employeeName,
       employeeBiometricId: profile.employeeBiometricId,
       employeeCategory: profile.employeeCategory,
@@ -1013,15 +1065,17 @@ export const autofillSalaryFromAttendance = async (req, res) => {
       payPeriodEnd,
       ...payrollResolution.payrollData
     };
+    const { payload: suggested, salaryGradeInfo } = await withAssignedSalary(baseSuggestion, payPeriodStart);
 
     const result = computeSalaryBreakdown(suggested);
 
     if (result.error) {
-      return res.status(400).json({ message: result.error });
+      return res.status(400).json({ message: result.error, salaryGradeInfo });
     }
 
     res.json({
       profile,
+      salaryGradeInfo,
       attendance: attendanceCounts,
       leavePayroll: payrollResolution.leavePayroll,
       computation: result.computation,
@@ -1151,10 +1205,17 @@ export const createSalaryRecord = async (req, res) => {
       if (issue) return res.status(409).json({ message: issue, leavePayroll: payrollResolution.leavePayroll });
     }
 
-    const result = computeSalaryBreakdown({ ...(req.body || {}), ...(payrollResolution?.payrollData || {}) });
+    const { payload: pricedPayload, salaryGradeInfo } = await withAssignedSalary({
+      ...(req.body || {}),
+      employeeBiometricId,
+      employeeCategory,
+      payPeriodStart,
+      ...(payrollResolution?.payrollData || {})
+    });
+    const result = computeSalaryBreakdown(pricedPayload);
 
     if (result.error) {
-      return res.status(400).json({ message: result.error });
+      return res.status(400).json({ message: result.error, salaryGradeInfo });
     }
 
     const computation = result.computation;
@@ -1179,7 +1240,7 @@ export const createSalaryRecord = async (req, res) => {
       processedBy: req.user.id
     });
 
-    res.status(201).json({ record: created, leavePayroll: payrollResolution?.leavePayroll || null });
+    res.status(201).json({ record: created, salaryGradeInfo, leavePayroll: payrollResolution?.leavePayroll || null });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

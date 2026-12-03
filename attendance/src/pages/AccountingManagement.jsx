@@ -156,6 +156,20 @@ export default function AccountingManagement() {
       : !salaryProfiles.some((profile) => profile.employeeBiometricId === employee.employeeBiometricId)
   ));
 
+  // Salary Grade + Step assigned by HR/admin (Employees page). When present,
+  // the backend prices regular/COS pay from the salary schedule, so the grade
+  // and amount fields become read-only here.
+  const assignedSalaryByBiometric = useMemo(
+    () => new Map(employeeOptions.filter((employee) => employee.assignedSalary).map((employee) => [String(employee.employeeBiometricId), employee.assignedSalary])),
+    [employeeOptions]
+  );
+  const salaryAssigned = !editingSalary && salaryCategory !== "job_order"
+    ? assignedSalaryByBiometric.get(salaryEmployeeBiometricId.trim()) || null
+    : null;
+  const profileAssigned = profileCategory !== "job_order"
+    ? assignedSalaryByBiometric.get(profileEmployeeBiometricId.trim()) || null
+    : null;
+
   const navItems = getSidebarNavigation(role);
 
   const resetProfileForm = () => {
@@ -483,8 +497,8 @@ export default function AccountingManagement() {
         employeeBiometricId: profileEmployeeBiometricId.trim(),
         employeeName: profileEmployeeName.trim(),
         employeeCategory: profileCategory,
-        salaryGrade: profileSalaryGrade,
-        salaryGradeAmount: Number(profileSalaryGradeAmount || 0),
+        salaryGrade: profileAssigned ? profileAssigned.label : profileSalaryGrade,
+        salaryGradeAmount: profileAssigned ? profileAssigned.monthlySalary : Number(profileSalaryGradeAmount || 0),
         dailyRate: Number(profileDailyRate || 0),
         defaultAllowance: Number(profileAllowance || 0),
         defaultTaxDeduction: Number(profileTax || 0),
@@ -574,8 +588,8 @@ export default function AccountingManagement() {
       employeeName: salaryEmployeeName.trim(),
       employeeBiometricId: salaryEmployeeBiometricId.trim(),
       employeeCategory: salaryCategory,
-      salaryGrade: salaryGrade.trim(),
-      salaryGradeAmount: Number(salaryGradeAmount || 0),
+      salaryGrade: salaryAssigned ? salaryAssigned.label : salaryGrade.trim(),
+      salaryGradeAmount: salaryAssigned ? salaryAssigned.monthlySalary : Number(salaryGradeAmount || 0),
       workingDays: Number(salaryWorkingDays || 0),
       presentDays: Number(salaryPresentDays || 0),
       absentDays: Number(salaryAbsentDays || 0),
@@ -1092,26 +1106,35 @@ export default function AccountingManagement() {
                     ) : (
                       <input
                         type="text"
-                        value={salaryGrade}
+                        value={salaryAssigned ? salaryAssigned.label : salaryGrade}
                         onChange={(event) => setSalaryGrade(event.target.value)}
+                        readOnly={Boolean(salaryAssigned)}
                         aria-label="Salary grade"
                         placeholder="Salary grade (e.g. SG-11)"
-                        className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
+                        className={`w-full px-3 py-2 rounded-lg border text-sm ${salaryAssigned ? "cursor-not-allowed opacity-80" : ""} ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
                       />
                     )}
                   </div>
 
                   {salaryCategory !== "job_order" ? (
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={salaryGradeAmount}
-                      onChange={(event) => setSalaryGradeAmount(event.target.value)}
-                      aria-label="Salary grade amount"
-                      placeholder="Salary grade amount"
-                      className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
-                    />
+                    <>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={salaryAssigned ? String(salaryAssigned.monthlySalary) : salaryGradeAmount}
+                        onChange={(event) => setSalaryGradeAmount(event.target.value)}
+                        readOnly={Boolean(salaryAssigned)}
+                        aria-label="Salary grade amount"
+                        placeholder="Salary grade amount"
+                        className={`w-full px-3 py-2 rounded-lg border text-sm ${salaryAssigned ? "cursor-not-allowed opacity-80" : ""} ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
+                      />
+                      {salaryAssigned && (
+                        <p className={`rounded-lg px-3 py-2 text-xs ${isDarkMode ? "bg-violet-500/10 text-violet-200" : "bg-violet-50 text-violet-800"}`}>
+                          Assigned by HR: <strong>{salaryAssigned.label}</strong> · {formatMoney(salaryAssigned.monthlySalary)}/month ({salaryAssigned.trancheLabel}{Number(salaryAssigned.adoptionRate) < 100 ? `, ${salaryAssigned.adoptionRate}%` : ""}). Payroll prices it from the schedule in effect on the pay period start date.
+                        </p>
+                      )}
+                    </>
                   ) : null}
 
                   <div className="grid grid-cols-2 gap-2">
@@ -1267,6 +1290,9 @@ export default function AccountingManagement() {
                           {Number(salaryPreview.inferredAbsentDays || 0) > 0 && <p className="rounded-lg bg-blue-50 p-2 text-blue-800">Days without attendance were treated as absent after checking approved and pending Leave Tracking records.</p>}
                           <p className="text-xs text-slate-500">This preview checks Leave Tracking again every 10 seconds while the payroll form is open.</p>
                         </>}
+                        {salaryPreview.salaryGrade && salaryPreview.employeeCategory !== "job_order" && (
+                          <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Salary Grade: <strong>{salaryPreview.salaryGrade}</strong> · {formatMoney(salaryPreview.salaryGradeAmount)}/month</p>
+                        )}
                         <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Computed Basic Pay: <strong>{formatMoney(salaryPreview.basicSalary)}</strong></p>
                         <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Gross Salary: <strong>{formatMoney(salaryPreview.grossSalary)}</strong></p>
                         <p className={`${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Overtime Pay: <strong>{formatMoney(salaryPreview.overtimePay)}</strong></p>
@@ -1382,9 +1408,14 @@ export default function AccountingManagement() {
                     {profileCategory === "job_order" ? (
                       <input type="number" min="0" step="0.01" value={profileDailyRate} onChange={(event) => setProfileDailyRate(event.target.value)} aria-label="Profile daily rate" placeholder="Daily rate" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
                     ) : (
-                      <input type="text" value={profileSalaryGrade} onChange={(event) => setProfileSalaryGrade(event.target.value)} aria-label="Profile salary grade" placeholder="Salary grade" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
+                      <input type="text" value={profileAssigned ? profileAssigned.label : profileSalaryGrade} readOnly={Boolean(profileAssigned)} onChange={(event) => setProfileSalaryGrade(event.target.value)} aria-label="Profile salary grade" placeholder="Salary grade" className={`w-full px-3 py-2 rounded-lg border text-sm ${profileAssigned ? "cursor-not-allowed opacity-80" : ""} ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
                     )}
-                    <input type="number" min="0" step="0.01" value={profileSalaryGradeAmount} onChange={(event) => setProfileSalaryGradeAmount(event.target.value)} aria-label="Profile salary grade amount" placeholder="Salary grade amount" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
+                    <input type="number" min="0" step="0.01" value={profileAssigned ? String(profileAssigned.monthlySalary) : profileSalaryGradeAmount} readOnly={Boolean(profileAssigned)} onChange={(event) => setProfileSalaryGradeAmount(event.target.value)} aria-label="Profile salary grade amount" placeholder="Salary grade amount" className={`w-full px-3 py-2 rounded-lg border text-sm ${profileAssigned ? "cursor-not-allowed opacity-80" : ""} ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
+                    {profileAssigned && (
+                      <p className={`col-span-2 rounded-lg px-3 py-2 text-xs ${isDarkMode ? "bg-violet-500/10 text-violet-200" : "bg-violet-50 text-violet-800"}`}>
+                        Salary grade assigned by HR: <strong>{profileAssigned.label}</strong> · {formatMoney(profileAssigned.monthlySalary)}/month. Change it from the Employees page.
+                      </p>
+                    )}
                     <input type="number" min="0" step="0.01" value={profileAllowance} onChange={(event) => setProfileAllowance(event.target.value)} aria-label="Profile default allowance" placeholder="Default allowance" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
                     <p className={`col-span-2 text-xs font-semibold uppercase tracking-wide ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>
                       Default Deductions

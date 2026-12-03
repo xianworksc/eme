@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  Contact,
   CalendarDays,
   FileSpreadsheet,
   LayoutDashboard,
@@ -21,6 +22,7 @@ export const getSidebarNavigation = (roleValue) => {
 
   if (role === "admin") {
     items.push(
+      { label: "Employees", to: "/employees", icon: Contact },
       { label: "Attendance Records", to: "/attendance/records", icon: FileSpreadsheet },
       { label: "Leave Tracking", to: "/leaves", icon: CalendarDays },
       { label: "Accounting", to: "/accounting", icon: Wallet },
@@ -29,6 +31,7 @@ export const getSidebarNavigation = (roleValue) => {
     );
   } else if (role === "hr") {
     items.push(
+      { label: "Employees", to: "/employees", icon: Contact },
       { label: "Attendance Records", to: "/attendance/records", icon: FileSpreadsheet },
       { label: "Leave Tracking", to: "/leaves", icon: CalendarDays },
       { label: "Manage Users", to: "/admin/users", icon: Users }

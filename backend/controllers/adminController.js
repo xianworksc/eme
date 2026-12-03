@@ -1056,3 +1056,95 @@ export const getNextAbsenceForecast = async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 };
+
+const EMPLOYEE_CATEGORY_LABELS = {
+  regular: "Regular",
+  cos: "Contract of Service",
+  job_order: "Job Order"
+};
+
+/**
+ * GET /api/admin/employees
+ * Employee directory used by the "Employees" page (DataTable grouped by
+ * department). Admins see every employee; HR sees non-admin employees of
+ * their own department/office (same scoping as the user list).
+ */
+export const getEmployeeDirectory = async (req, res) => {
+  try {
+    const requesterRole = String(req.user?.role || "").trim().toLowerCase();
+    const requesterCampus = normalizeCampus(req.user?.campus);
+    const usersWhere = {};
+
+    if (requesterRole === "hr") {
+      usersWhere.role = { [Op.ne]: "admin" };
+      usersWhere[Op.and] = [
+        where(fn("LOWER", col("campus")), requesterCampus || "__invalid__")
+      ];
+    }
+
+    const rawUsers = await User.findAll({
+      where: usersWhere,
+      attributes: [
+        "id",
+        "CompleteName",
+        "email",
+        "employeeBiometricId",
+        "contactNumber",
+        "department",
+        "position",
+        "employeeCategory",
+        "shiftSchedule",
+        "flexiTime",
+        "campus",
+        "college",
+        "role",
+        "verified",
+        "isBanned",
+        "profilePicturePath"
+      ],
+      order: [["CompleteName", "ASC"]]
+    });
+
+    const employees = rawUsers.map((user) => {
+      const payload = withProfilePictureUrl(req, user);
+      // "campus" is the canonical office/department used across the system
+      // (filters, HR scoping); the free-text "department" column is a fallback.
+      const department = String(payload.campus || payload.department || "").trim().toLowerCase();
+
+      return {
+        id: payload.id,
+        CompleteName: payload.CompleteName,
+        email: payload.email,
+        employeeBiometricId: payload.employeeBiometricId || null,
+        contactNumber: payload.contactNumber || null,
+        department: department || null,
+        office: payload.college || null,
+        position: payload.position || null,
+        employeeCategory: payload.employeeCategory || null,
+        employeeCategoryLabel: EMPLOYEE_CATEGORY_LABELS[payload.employeeCategory] || null,
+        shiftSchedule: payload.shiftSchedule || null,
+        flexiTime: Boolean(payload.flexiTime),
+        role: payload.role,
+        verified: Boolean(payload.verified),
+        isBanned: Boolean(payload.isBanned),
+        profilePictureUrl: payload.profilePictureUrl
+      };
+    });
+
+    const departmentCounts = employees.reduce((accumulator, employee) => {
+      const key = employee.department || "unassigned";
+      accumulator[key] = (accumulator[key] || 0) + 1;
+      return accumulator;
+    }, {});
+
+    return res.json({
+      total: employees.length,
+      departments: Object.entries(departmentCounts)
+        .map(([department, count]) => ({ department, count }))
+        .sort((a, b) => a.department.localeCompare(b.department)),
+      employees
+    });
+  } catch (err) {
+    return res.status(500).json({ message: "Failed to load employee directory.", error: err.message });
+  }
+};

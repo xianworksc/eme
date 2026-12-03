@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
@@ -11,6 +12,11 @@ import AdminForecasting from "./pages/AdminForecasting";
 import AccountingManagement from "./pages/AccountingManagement";
 import LeaveManagement from "./pages/LeaveManagement";
 import ProtectedRoute from "./components/ProtectedRoute";
+import PageSkeleton from "./components/PageSkeleton";
+
+// DataTables (+ export plugins) is only loaded when the Employees page is opened.
+const EmployeeDirectory = lazy(() => import("./pages/EmployeeDirectory"));
+const prefersDark = () => (localStorage.getItem("theme") || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
 
 export default function App() {
 
@@ -44,6 +50,16 @@ export default function App() {
           element={(
             <ProtectedRoute allowedRoles={["admin", "hr"]}>
               <AdminUsers />
+            </ProtectedRoute>
+          )}
+        />
+        <Route
+          path="/employees"
+          element={(
+            <ProtectedRoute allowedRoles={["admin", "hr"]}>
+              <Suspense fallback={<PageSkeleton dark={prefersDark()} type="dashboard" />}>
+                <EmployeeDirectory />
+              </Suspense>
             </ProtectedRoute>
           )}
         />

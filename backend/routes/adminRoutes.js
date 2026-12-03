@@ -13,7 +13,8 @@ import {
   updateUserBiometricId,
   updateUserFlexiTime,
   getNextAbsenceForecast,
-  importUsersFromCsv
+  importUsersFromCsv,
+  getEmployeeDirectory
 } from "../controllers/adminController.js";
 
 const router = express.Router();
@@ -21,6 +22,7 @@ const router = express.Router();
 router.use(auth);
 
 router.get("/users", adminOrHrOnly, getAllUsers);
+router.get("/employees", adminOrHrOnly, getEmployeeDirectory);
 router.post("/users/import-csv", adminOrHrOnly, uploadUsersCsvFile.single("usersCsvFile"), importUsersFromCsv);
 router.put("/users/:id/ban", adminOrHrOnly, banUser);
 router.put("/users/:id/unban", adminOrHrOnly, unbanUser);

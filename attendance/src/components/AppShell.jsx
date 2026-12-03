@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { LogOut, Menu, Moon, Sun, X } from "lucide-react";
 import SidebarBranding from "./SidebarBranding";
-import { getSidebarNavigation } from "./sidebarNavigation";
+import SidebarNav from "./SidebarNav";
 import { clearAuthSession, getAuthUserFromToken } from "../utils/authSession";
 
 /**
@@ -21,16 +21,14 @@ export default function AppShell({
   overlay
 }) {
   const navigate = useNavigate();
-  const location = useLocation();
   const role = getAuthUserFromToken()?.role || "admin";
-  const navItems = getSidebarNavigation(role);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
   const strong = isDarkMode ? "text-white" : "text-slate-900";
   const muted = isDarkMode ? "text-slate-400" : "text-slate-500";
   const cardClass = isDarkMode ? "border-slate-700 bg-slate-800" : "border-slate-200 bg-white";
   const headerButtonClass = `inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors ${isDarkMode ? "border-slate-600 bg-slate-700 text-slate-200 hover:bg-slate-600" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"}`;
-  const brandHeaderClass = `px-5 py-6 border-b ${isDarkMode ? "border-slate-800 bg-gradient-to-br from-green-950 to-slate-900" : "border-slate-200 bg-gradient-to-br from-green-50 via-white to-amber-50"}`;
+  const brandHeaderClass = `px-4 py-4 border-b ${isDarkMode ? "border-slate-800 bg-gradient-to-br from-green-950 to-slate-900" : "border-slate-200 bg-gradient-to-br from-green-50 via-white to-amber-50"}`;
 
   const handleLogout = () => {
     clearAuthSession();
@@ -38,41 +36,14 @@ export default function AppShell({
   };
 
   const renderNav = (onNavigate) => (
-    <nav className="ui-nav space-y-2">
-      {navItems.map((item) => {
-        const NavIcon = item.icon;
-        const isActive = location.pathname === item.to;
-
-        return (
-          <Link
-            key={item.to}
-            to={item.to}
-            onClick={onNavigate}
-            className={`ui-nav-link ${isActive ? "is-active" : ""} group flex items-center gap-3 rounded-xl border px-3 py-3 transition-all ${
-              isActive
-                ? "border-green-600 bg-green-600 text-white shadow-lg shadow-green-600/20"
-                : isDarkMode
-                  ? "border-slate-800 bg-slate-800/40 text-slate-200 hover:border-slate-700 hover:bg-slate-800"
-                  : "border-slate-200 bg-slate-50 text-slate-700 hover:border-green-200 hover:bg-green-50"
-            }`}
-          >
-            <span className={`inline-flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
-              isActive ? "bg-white/20" : isDarkMode ? "bg-slate-700 text-slate-200" : "bg-white text-slate-600 group-hover:bg-green-100"
-            }`}>
-              <NavIcon className="w-4 h-4" />
-            </span>
-            <span className="text-sm font-medium">{item.label}</span>
-          </Link>
-        );
-      })}
-    </nav>
+    <SidebarNav role={role} isDarkMode={isDarkMode} onNavigate={onNavigate} />
   );
 
   const logoutButton = (
     <button
       type="button"
       onClick={handleLogout}
-      className="w-full mt-4 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium transition-colors"
+      className="w-full mt-3 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium transition-colors"
     >
       <LogOut className="w-4 h-4" />
       Logout

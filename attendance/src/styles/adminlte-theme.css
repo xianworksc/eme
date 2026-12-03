@@ -429,3 +429,27 @@ html[data-ui-theme="adminlte"] .ui-sidebar [class*="bg-gradient"] .ui-brand {
 	padding-bottom: 0;
 	border-bottom: 0;
 }
+
+/* Sidebar section headings ("nav-header") and signed-in role line */
+html[data-ui-theme="adminlte"] .ui-nav-heading {
+	margin: 0;
+	padding: 0.75rem 1rem 0.3rem;
+	font-size: 0.72rem;
+	font-weight: 600;
+	letter-spacing: 0.08em;
+	color: #8f98a3;
+}
+
+html[data-ui-theme="adminlte"] .ui-nav-role {
+	padding: 0.4rem 1rem;
+	font-size: 0.8rem;
+	color: #c2c7d0;
+}
+
+html[data-ui-theme="adminlte"] .ui-nav-role strong {
+	color: #fff;
+}
+
+html[data-ui-theme="adminlte"] .ui-nav-group ul > li + li {
+	margin-top: 0.2rem;
+}

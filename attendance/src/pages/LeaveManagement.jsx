@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { CalendarDays, Check, Clock3, LoaderCircle, LogOut, Menu, Plus, Search, Trash2, X } from "lucide-react";
 import { clearAuthSession, getAuthToken, getAuthUserFromToken } from "../utils/authSession";
 import SidebarBranding from "../components/SidebarBranding";
-import { getSidebarNavigation } from "../components/sidebarNavigation";
+import SidebarNav from "../components/SidebarNav";
 
 const LEAVE_TYPES = [
   ["annual", "Annual leave"], ["sick", "Sick leave"], ["emergency", "Emergency leave"],
@@ -20,7 +20,6 @@ export default function LeaveManagement() {
   const API = import.meta.env.VITE_API_URL;
   const token = getAuthToken();
   const navigate = useNavigate();
-  const location = useLocation();
   const authUser = getAuthUserFromToken();
   const role = authUser?.role || "hr";
   const currentDate = new Date();
@@ -39,7 +38,6 @@ export default function LeaveManagement() {
   });
 
   const requestHeaders = useMemo(() => ({ Authorization: `Bearer ${token}`, "Content-Type": "application/json" }), [token]);
-  const navItems = getSidebarNavigation(role);
 
   const loadData = useCallback(async () => {
     if (!token) return;
@@ -141,19 +139,13 @@ export default function LeaveManagement() {
         <div className="fixed inset-0 z-40 md:hidden">
           <button type="button" aria-label="Close menu" className="absolute inset-0 bg-slate-950/50" onClick={() => setIsSidebarOpen(false)} />
           <aside className="ui-sidebar absolute inset-y-0 left-0 w-80 max-w-[88vw] overflow-y-auto border-r border-slate-200 bg-white shadow-2xl">
-            <div className="border-b border-slate-200 bg-gradient-to-br from-green-50 via-white to-amber-50 px-5 py-6">
+            <div className="border-b border-slate-200 bg-gradient-to-br from-green-50 via-white to-amber-50 px-4 py-4">
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0 flex-1"><SidebarBranding /></div>
                 <button type="button" onClick={() => setIsSidebarOpen(false)} className="rounded-xl border border-slate-300 p-2 text-slate-700 hover:bg-slate-100" aria-label="Close menu"><X className="h-4 w-4" /></button>
               </div>
             </div>
-            <nav className="ui-nav space-y-2 p-4">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const active = location.pathname === item.to;
-                return <Link key={item.to} to={item.to} onClick={() => setIsSidebarOpen(false)} className={`ui-nav-link ${active ? "is-active" : ""} group flex items-center gap-3 rounded-xl border px-3 py-3 text-sm font-medium ${active ? "border-green-600 bg-green-600 text-white shadow-lg shadow-green-600/20" : "border-slate-200 bg-slate-50 text-slate-700 hover:border-green-200 hover:bg-green-50"}`}><span className={`inline-flex h-9 w-9 items-center justify-center rounded-xl ${active ? "bg-white/20" : "bg-white text-slate-600"}`}><Icon className="h-4 w-4" /></span>{item.label}</Link>;
-              })}
-            </nav>
+            <SidebarNav role={role} onNavigate={() => setIsSidebarOpen(false)} className="p-4" />
             <button type="button" onClick={logout} className="mx-4 mb-4 inline-flex w-[calc(100%-2rem)] items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 font-medium text-white hover:bg-slate-800"><LogOut className="h-4 w-4" />Logout</button>
           </aside>
         </div>
@@ -161,17 +153,11 @@ export default function LeaveManagement() {
 
       <div className="ui-layout mx-auto grid max-w-7xl grid-cols-1 items-start gap-4 md:grid-cols-[288px_minmax(0,1fr)]">
         <aside className="ui-sidebar sticky top-4 hidden h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)] self-start overflow-y-auto rounded-3xl border border-slate-200 bg-white shadow-sm md:block">
-          <div className="border-b border-slate-200 bg-gradient-to-br from-green-50 via-white to-amber-50 px-5 py-6">
+          <div className="border-b border-slate-200 bg-gradient-to-br from-green-50 via-white to-amber-50 px-4 py-4">
             <SidebarBranding />
           </div>
           <div className="p-4">
-            <nav className="ui-nav space-y-2">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const active = location.pathname === item.to;
-                return <Link key={item.to} to={item.to} className={`ui-nav-link ${active ? "is-active" : ""} group flex items-center gap-3 rounded-xl border px-3 py-3 transition-all ${active ? "border-green-600 bg-green-600 text-white shadow-lg shadow-green-600/20" : "border-slate-200 bg-slate-50 text-slate-700 hover:border-green-200 hover:bg-green-50"}`}><span className={`inline-flex h-9 w-9 items-center justify-center rounded-xl ${active ? "bg-white/20" : "bg-white text-slate-600"}`}><Icon className="h-4 w-4" /></span><span className="text-sm font-medium">{item.label}</span></Link>;
-              })}
-            </nav>
+            <SidebarNav role={role} />
             <button type="button" onClick={logout} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 font-medium text-white hover:bg-slate-800"><LogOut className="h-4 w-4" />Logout</button>
           </div>
         </aside>

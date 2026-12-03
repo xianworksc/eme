@@ -1,20 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import {
-  BarChart3,
-  LogOut,
-  LayoutDashboard,
-  Menu,
-  X,
-  Users,
-  FileSpreadsheet,
-  Wallet,
-  Loader,
-  CalendarDays
-} from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { BarChart3, LogOut, Menu, X, Loader } from "lucide-react";
 import PageSkeleton from "../components/PageSkeleton";
 import SidebarBranding from "../components/SidebarBranding";
-import { getSidebarNavigation } from "../components/sidebarNavigation";
+import SidebarNav from "../components/SidebarNav";
 import { clearAuthSession, getAuthToken, getAuthUserFromToken } from "../utils/authSession";
 import { getNetworkBasedSkeletonDelay } from "../utils/networkSkeleton";
 
@@ -42,7 +31,6 @@ export default function AdminForecasting() {
   ];
 
   const navigate = useNavigate();
-  const location = useLocation();
   const API = import.meta.env.VITE_API_URL;
   const token = getAuthToken();
 
@@ -65,8 +53,6 @@ export default function AdminForecasting() {
 
   const authUser = getAuthUserFromToken();
   const email = authUser?.email || "admin@minsu.edu.ph";
-
-  const navItems = getSidebarNavigation(authUser?.role || "admin");
 
   useEffect(() => {
     localStorage.setItem("theme", isDarkMode ? "dark" : "light");
@@ -143,7 +129,7 @@ export default function AdminForecasting() {
             isDarkMode ? "bg-slate-800 border-slate-700" : "bg-white border-slate-200"
           }`}>
             <div
-              className={`px-5 py-6 border-b ${
+              className={`px-4 py-4 border-b ${
                 isDarkMode ? "border-slate-800 bg-gradient-to-br from-green-950 to-slate-900" : "border-slate-200 bg-gradient-to-br from-green-50 via-white to-amber-50"
               }`}
             >
@@ -163,43 +149,12 @@ export default function AdminForecasting() {
             </div>
 
             <div className="p-4">
-              <nav className="ui-nav space-y-2">
-                {navItems.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = location.pathname === item.to;
-
-                  return (
-                    <Link
-                      key={item.to}
-                      to={item.to}
-                      onClick={() => setIsSidebarOpen(false)}
-                      className={`ui-nav-link ${isActive ? "is-active" : ""} group flex items-center gap-3 rounded-xl border px-3 py-3 transition-all ${
-                        isActive
-                          ? "border-green-600 bg-green-600 text-white shadow-lg shadow-green-600/20"
-                          : isDarkMode
-                            ? "border-slate-800 bg-slate-800/40 text-slate-200 hover:border-slate-700 hover:bg-slate-800"
-                            : "border-slate-200 bg-slate-50 text-slate-700 hover:border-green-200 hover:bg-green-50"
-                      }`}
-                    >
-                      <span className={`inline-flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
-                        isActive
-                          ? "bg-white/20"
-                          : isDarkMode
-                            ? "bg-slate-700 text-slate-200 group-hover:bg-slate-700"
-                            : "bg-white text-slate-600 group-hover:bg-green-100"
-                      }`}>
-                        <Icon className="w-4 h-4" />
-                      </span>
-                      <span className="text-sm font-medium">{item.label}</span>
-                    </Link>
-                  );
-                })}
-              </nav>
+              <SidebarNav isDarkMode={isDarkMode} onNavigate={() => setIsSidebarOpen(false)} />
 
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full mt-4 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium transition-colors"
+                className="w-full mt-3 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium transition-colors"
               >
                 <LogOut className="w-4 h-4" />
                 Logout
@@ -213,47 +168,17 @@ export default function AdminForecasting() {
         <aside className={`ui-sidebar sticky top-4 hidden h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)] self-start overflow-y-auto rounded-3xl border shadow-sm md:block ${
           isDarkMode ? "bg-slate-800 border-slate-700" : "bg-white border-slate-200"
         }`}>
-          <div className={`px-5 py-6 border-b ${isDarkMode ? "border-slate-800 bg-gradient-to-br from-green-950 to-slate-900" : "border-slate-200 bg-gradient-to-br from-green-50 via-white to-amber-50"}`}>
+          <div className={`px-4 py-4 border-b ${isDarkMode ? "border-slate-800 bg-gradient-to-br from-green-950 to-slate-900" : "border-slate-200 bg-gradient-to-br from-green-50 via-white to-amber-50"}`}>
             <SidebarBranding dark={isDarkMode} />
           </div>
 
           <div className="p-4">
-            <nav className="ui-nav space-y-2">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = location.pathname === item.to;
-
-                return (
-                  <Link
-                    key={item.to}
-                    to={item.to}
-                    className={`ui-nav-link ${isActive ? "is-active" : ""} group flex items-center gap-3 rounded-xl border px-3 py-3 transition-all ${
-                      isActive
-                        ? "border-green-600 bg-green-600 text-white shadow-lg shadow-green-600/20"
-                        : isDarkMode
-                          ? "border-slate-800 bg-slate-800/40 text-slate-200 hover:border-slate-700 hover:bg-slate-800"
-                          : "border-slate-200 bg-slate-50 text-slate-700 hover:border-green-200 hover:bg-green-50"
-                    }`}
-                  >
-                    <span className={`inline-flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
-                      isActive
-                        ? "bg-white/20"
-                        : isDarkMode
-                          ? "bg-slate-700 text-slate-200 group-hover:bg-slate-700"
-                          : "bg-white text-slate-600 group-hover:bg-green-100"
-                    }`}>
-                      <Icon className="w-4 h-4" />
-                    </span>
-                    <span className="text-sm font-medium">{item.label}</span>
-                  </Link>
-                );
-              })}
-            </nav>
+            <SidebarNav isDarkMode={isDarkMode} />
 
             <button
               type="button"
               onClick={handleLogout}
-              className="w-full mt-4 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium transition-colors"
+              className="w-full mt-3 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium transition-colors"
             >
               <LogOut className="w-4 h-4" />
               Logout

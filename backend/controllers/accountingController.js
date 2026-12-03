@@ -10,6 +10,7 @@ import { evaluateAttendanceRecord, isWorkDay, officialTimePayload, requiredMinut
 import { getOfficialTimeConfig, resolveUserOfficialTime } from "../utils/officialTimeService.js";
 import { lookupMonthlySalary } from "../utils/salarySchedule.js";
 import { computeGovernmentDeductions, normalizeDeductionOptions, payPeriodMonthFraction } from "../utils/governmentDeductions.js";
+import { getDeductionSettings } from "../utils/deductionSettingsService.js";
 import {
   applyAssignedSalary,
   describeAssignedSalary,
@@ -318,7 +319,7 @@ const withAssignedSalary = async (payload, date) => {
   return { payload: nextPayload, salaryGradeInfo: describeAssignedSalary(assigned, applied) };
 };
 
-const computeSalaryBreakdown = (payload, fallback = {}) => {
+const computeSalaryBreakdown = (payload, fallback = {}, deductionSettings = null) => {
   const employeeCategory = String(payload?.employeeCategory ?? fallback.employeeCategory ?? "regular").trim().toLowerCase();
   const salaryGrade = normalizeSalaryGradeLabel(payload?.salaryGrade ?? fallback.salaryGrade);
   const salaryGradeAmount = Math.max(0, parseNumber(payload?.salaryGradeAmount ?? fallback.salaryGradeAmount) || 0);
@@ -400,7 +401,8 @@ const computeSalaryBreakdown = (payload, fallback = {}) => {
 
   const deductionOptions = normalizeDeductionOptions(
     payload?.deductionOptions ?? fallback.deductionOptions,
-    employeeCategory
+    employeeCategory,
+    deductionSettings
   );
   let deductionBreakdown = null;
   let employerContribution = 0;
@@ -415,7 +417,8 @@ const computeSalaryBreakdown = (payload, fallback = {}) => {
       options: deductionOptions,
       // Regular and COS pay is a monthly amount; JO pay covers only the
       // days in the pay period, so monthly contributions are prorated.
-      periodFraction: employeeCategory === "job_order"
+      settings: deductionSettings,
+      periodFraction: employeeCategory === "job_order" && (deductionSettings?.prorateJobOrder ?? true)
         ? payPeriodMonthFraction(
           payload?.payPeriodStart ?? fallback.payPeriodStart,
           payload?.payPeriodEnd ?? fallback.payPeriodEnd
@@ -761,7 +764,7 @@ export const previewSalaryComputation = async (req, res) => {
       ...payload,
       ...(payrollResolution?.payrollData || {})
     });
-    const result = computeSalaryBreakdown(pricedPayload);
+    const result = computeSalaryBreakdown(pricedPayload, {}, (await getDeductionSettings()).settings);
 
     if (result.error) {
       return res.status(400).json({ message: result.error, salaryGradeInfo });
@@ -913,7 +916,7 @@ export const createSalaryProfile = async (req, res) => {
       defaultPagibigDeduction,
       defaultOtherDeduction,
       autoGovernmentDeductions,
-      deductionOptions: normalizeDeductionOptions(req.body?.deductionOptions, employeeCategory),
+      deductionOptions: normalizeDeductionOptions(req.body?.deductionOptions, employeeCategory, (await getDeductionSettings()).settings),
       campus,
       createdBy: req.user.id
     });
@@ -995,7 +998,7 @@ export const updateSalaryProfile = async (req, res) => {
     profile.defaultPagibigDeduction = defaultPagibigDeduction;
     profile.defaultOtherDeduction = defaultOtherDeduction;
     profile.autoGovernmentDeductions = autoGovernmentDeductions;
-    profile.deductionOptions = normalizeDeductionOptions(req.body?.deductionOptions ?? profile.deductionOptions, employeeCategory);
+    profile.deductionOptions = normalizeDeductionOptions(req.body?.deductionOptions ?? profile.deductionOptions, employeeCategory, (await getDeductionSettings()).settings);
     profile.campus = campus;
     await profile.save();
 
@@ -1058,6 +1061,7 @@ export const autofillSalaryFromAttendance = async (req, res) => {
       payPeriodEnd
     });
     const attendanceCounts = payrollResolution.attendance;
+    const { settings: deductionSettings } = await getDeductionSettings();
 
     const baseSuggestion = {
       employeeName: profile.employeeName,
@@ -1074,7 +1078,7 @@ export const autofillSalaryFromAttendance = async (req, res) => {
       pagibigDeduction: Number(profile.defaultPagibigDeduction || 0),
       otherDeduction: Number(profile.defaultOtherDeduction || 0),
       autoGovernmentDeductions: Boolean(profile.autoGovernmentDeductions),
-      deductionOptions: normalizeDeductionOptions(profile.deductionOptions, profile.employeeCategory),
+      deductionOptions: normalizeDeductionOptions(profile.deductionOptions, profile.employeeCategory, deductionSettings),
       campus: profile.campus,
       payPeriodStart,
       payPeriodEnd,
@@ -1082,7 +1086,7 @@ export const autofillSalaryFromAttendance = async (req, res) => {
     };
     const { payload: suggested, salaryGradeInfo } = await withAssignedSalary(baseSuggestion, payPeriodStart);
 
-    const result = computeSalaryBreakdown(suggested);
+    const result = computeSalaryBreakdown(suggested, {}, deductionSettings);
 
     if (result.error) {
       return res.status(400).json({ message: result.error, salaryGradeInfo });
@@ -1227,7 +1231,7 @@ export const createSalaryRecord = async (req, res) => {
       payPeriodStart,
       ...(payrollResolution?.payrollData || {})
     });
-    const result = computeSalaryBreakdown(pricedPayload);
+    const result = computeSalaryBreakdown(pricedPayload, {}, (await getDeductionSettings()).settings);
 
     if (result.error) {
       return res.status(400).json({ message: result.error, salaryGradeInfo });
@@ -1335,7 +1339,7 @@ export const updateSalaryRecord = async (req, res) => {
       philhealthDeduction: record.philhealthDeduction,
       pagibigDeduction: record.pagibigDeduction,
       otherDeduction: record.otherDeduction
-    });
+    }, (await getDeductionSettings()).settings);
 
     if (result.error) {
       return res.status(400).json({ message: result.error });

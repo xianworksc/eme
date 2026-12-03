@@ -2,9 +2,23 @@
 // The backend (backend/utils/governmentDeductions.js) is the source of truth;
 // these defaults only mirror it so the form shows the right choices.
 
-const DEFAULTS = {
-  regular: { contributionMode: "mandatory", taxMode: "compensation", ewtRate: 0.1, allowanceTaxable: false },
-  other: { contributionMode: "none", taxMode: "ewt_pt", ewtRate: 0.1, allowanceTaxable: true }
+import { Link } from "react-router-dom";
+
+const FALLBACK_CONFIG = {
+  gsis: { enabled: true, employeeRate: 9, employerRate: 12 },
+  philhealth: { enabled: true, employeeRate: 2.5, employerRate: 2.5 },
+  pagibig: { enabled: true, employeeRate: 2, employerRate: 2, maxFundSalary: 10000 },
+  sss: { enabled: true },
+  tax: { enabled: true, percentageTaxRate: 3 },
+  regularDefaults: { allowanceTaxable: false },
+  cosJoDefaults: { contributionMode: "none", taxMode: "ewt_pt", ewtRate: 10 }
+};
+
+const defaultsFor = (category, config) => {
+  const cfg = config || FALLBACK_CONFIG;
+  return category === "regular"
+    ? { contributionMode: "mandatory", taxMode: "compensation", ewtRate: cfg.cosJoDefaults.ewtRate / 100, allowanceTaxable: cfg.regularDefaults.allowanceTaxable }
+    : { contributionMode: cfg.cosJoDefaults.contributionMode, taxMode: cfg.cosJoDefaults.taxMode, ewtRate: cfg.cosJoDefaults.ewtRate / 100, allowanceTaxable: true };
 };
 
 const EWT_RATE_OPTIONS = [
@@ -15,9 +29,9 @@ const EWT_RATE_OPTIONS = [
   { value: 0.01, label: "1% — supplies / goods" }
 ];
 
-const resolveDeductionOptions = (options, category) => {
+const resolveDeductionOptions = (options, category, config) => {
   const isRegular = category === "regular";
-  const defaults = isRegular ? DEFAULTS.regular : DEFAULTS.other;
+  const defaults = defaultsFor(category, config);
   const input = options && typeof options === "object" ? options : {};
   return {
     contributionMode: isRegular
@@ -33,8 +47,16 @@ const resolveDeductionOptions = (options, category) => {
 
 const formatMoney = (value) => Number(value || 0).toLocaleString("en-PH", { style: "currency", currency: "PHP" });
 
-export function GovernmentDeductionSettings({ category, value, onChange, isDarkMode, disabled = false }) {
-  const options = resolveDeductionOptions(value, category);
+const peso = (value) => Number(value || 0).toLocaleString("en-PH", { style: "currency", currency: "PHP", maximumFractionDigits: 0 });
+
+export function GovernmentDeductionSettings({ category, value, onChange, isDarkMode, disabled = false, config = null }) {
+  const cfg = config || FALLBACK_CONFIG;
+  const options = resolveDeductionOptions(value, category, cfg);
+  const employerShares = [
+    cfg.gsis.enabled && `GSIS ${cfg.gsis.employerRate}%`,
+    cfg.philhealth.enabled && `PhilHealth ${cfg.philhealth.employerRate}%`,
+    cfg.pagibig.enabled && `Pag-IBIG ${cfg.pagibig.employerRate}%`
+  ].filter(Boolean);
   const update = (patch) => onChange({ ...options, ...patch });
   const isRegular = category === "regular";
   const fieldClass = `w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`;
@@ -53,8 +75,15 @@ export function GovernmentDeductionSettings({ category, value, onChange, isDarkM
       {isRegular ? (
         <>
           <p className={noteClass}>
-            Regular (plantilla) employee: GSIS 9% of basic salary, PhilHealth 2.5%, Pag-IBIG 2% (max ₱200), plus BIR
-            withholding tax on compensation. The government shares (GSIS 12%, PhilHealth 2.5%, Pag-IBIG 2%) are computed for remittance.
+            Regular (plantilla) employee:{" "}
+            {[
+              cfg.gsis.enabled && `GSIS ${cfg.gsis.employeeRate}%`,
+              cfg.philhealth.enabled && `PhilHealth ${cfg.philhealth.employeeRate}%`,
+              cfg.pagibig.enabled && `Pag-IBIG ${cfg.pagibig.employeeRate}% (fund salary up to ${peso(cfg.pagibig.maxFundSalary)})`,
+              cfg.tax.enabled && "BIR withholding tax"
+            ].filter(Boolean).join(", ") || "no government deductions enabled"}.
+            {employerShares.length > 0 && <>{" "}Employer shares ({employerShares.join(", ")}) are computed for remittance.</>}
+            {" "}<SettingsLink isDarkMode={isDarkMode} />
           </p>
           <div className="grid grid-cols-1 gap-2">
             <div>
@@ -75,6 +104,7 @@ export function GovernmentDeductionSettings({ category, value, onChange, isDarkM
           <p className={noteClass}>
             COS/JO: not covered by GSIS. SSS, PhilHealth and Pag-IBIG are deducted only with the worker&apos;s written
             consent (AO No. 43, s. 2026) at self-employed/voluntary rates, with no employer share.
+            {" "}<SettingsLink isDarkMode={isDarkMode} />
           </p>
           <div className="grid grid-cols-1 gap-2">
             <div>
@@ -87,8 +117,8 @@ export function GovernmentDeductionSettings({ category, value, onChange, isDarkM
             <div>
               <label className={labelClass} htmlFor={`tax-mode-${category}`}>Tax (RMC 51-2018)</label>
               <select id={`tax-mode-${category}`} value={options.taxMode} onChange={(event) => update({ taxMode: event.target.value })} className={fieldClass}>
-                <option value="ewt_pt">No sworn declaration: EWT + 3% PT</option>
-                <option value="pt_only">Sworn decl., ≤ ₱250k: 3% PT only</option>
+                <option value="ewt_pt">No sworn declaration: EWT + {cfg.tax.percentageTaxRate}% PT</option>
+                <option value="pt_only">Sworn decl., ≤ ₱250k: {cfg.tax.percentageTaxRate}% PT only</option>
                 <option value="none">Sworn decl., 8% option: none</option>
               </select>
             </div>
@@ -104,6 +134,14 @@ export function GovernmentDeductionSettings({ category, value, onChange, isDarkM
         </>
       )}
     </fieldset>
+  );
+}
+
+function SettingsLink({ isDarkMode }) {
+  return (
+    <Link to="/settings#government-deductions" className={`font-medium underline ${isDarkMode ? "text-emerald-300" : "text-emerald-700"}`}>
+      Rates are set in Settings.
+    </Link>
   );
 }
 
@@ -165,7 +203,7 @@ export function GovernmentDeductionBreakdown({ breakdown, isDarkMode }) {
           <p>
             <span className={muted}>Income payment:</span> {formatMoney(tax.taxableIncome)}
             {tax.mode === "ewt_pt" && <> · EWT {Math.round(Number(tax.ewtRate) * 100)}% <strong>{formatMoney(tax.ewt)}</strong></>}
-            {" "}· Percentage tax 3% <strong>{formatMoney(tax.percentageTax)}</strong>
+            {" "}· Percentage tax {Number(tax.percentageTaxRate || 3)}% <strong>{formatMoney(tax.percentageTax)}</strong>
           </p>
         )}
         {Number(breakdown.nonTaxableAllowance) > 0 && (

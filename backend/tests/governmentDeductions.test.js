@@ -163,3 +163,52 @@ test("JO voluntary contributions are prorated for a half-month payroll", () => {
   assert.equal(result.pagibig.employee, 200);
   assert.equal(result.tax.total, 0);
 });
+
+test("settings: defaults validate and invalid input is rejected", async () => {
+  const { DEFAULT_DEDUCTION_SETTINGS, validateDeductionSettings, normalizeDeductionSettings } = await import("../utils/governmentDeductions.js");
+  assert.deepEqual(validateDeductionSettings({}).value, JSON.parse(JSON.stringify(DEFAULT_DEDUCTION_SETTINGS)));
+  assert.match(validateDeductionSettings({ gsis: { employeeRate: 120 } }).error, /GSIS personal share/);
+  assert.match(validateDeductionSettings({ philhealth: { floor: 200000 } }).error, /floor/);
+  assert.match(validateDeductionSettings({ tax: { brackets: [{ over: "x", base: 0, rate: 10 }] } }).error, /Tax bracket 1/);
+  assert.match(validateDeductionSettings({ cosJoDefaults: { contributionMode: "mandatory" } }).error, /COS\/JO/);
+  // Brackets are sorted; a bad section falls back to defaults when normalizing.
+  const sorted = validateDeductionSettings({ tax: { brackets: [{ over: 50000, base: 100, rate: 20 }, { over: 25000, base: 0, rate: 10 }] } }).value;
+  assert.deepEqual(sorted.tax.brackets.map((row) => row.over), [25000, 50000]);
+  const mixed = normalizeDeductionSettings({ gsis: { employeeRate: 500 }, pagibig: { maxFundSalary: 15000 } });
+  assert.equal(mixed.gsis.employeeRate, 9);
+  assert.equal(mixed.pagibig.maxFundSalary, 15000);
+});
+
+test("configured rates drive the computation", async () => {
+  const { validateDeductionSettings } = await import("../utils/governmentDeductions.js");
+  const { value: settings } = validateDeductionSettings({
+    pagibig: { maxFundSalary: 5000 },
+    philhealth: { employeeRate: 3, employerRate: 3 },
+    gsis: { enabled: true, employeeRate: 9, employerRate: 12 },
+    tax: { brackets: [{ over: 20000, base: 0, rate: 10 }] },
+    regularDefaults: { allowanceTaxable: true }
+  });
+  const result = computeGovernmentDeductions({ employeeCategory: "regular", monthlyRate: 30000, basicEarned: 30000, allowance: 1000, settings });
+  assert.equal(result.pagibig.employee, 100);
+  assert.equal(result.philhealth.employee, 900);
+  assert.equal(result.gsis.employee, 2700);
+  // allowance taxable by default now: 30,000 + 1,000 − 2,700 − 900 − 100 = 27,300
+  assert.equal(result.tax.taxableIncome, 27300);
+  assert.equal(result.tax.withholding, 730);
+});
+
+test("disabled agencies and tax are skipped; COS/JO defaults come from settings", async () => {
+  const { validateDeductionSettings } = await import("../utils/governmentDeductions.js");
+  const { value: settings } = validateDeductionSettings({
+    sss: { enabled: false },
+    tax: { enabled: false, percentageTaxRate: 1 },
+    cosJoDefaults: { contributionMode: "voluntary", taxMode: "pt_only", ewtRate: 2 }
+  });
+  const result = computeGovernmentDeductions({ employeeCategory: "job_order", monthlyRate: 13200, basicEarned: 13200, settings });
+  assert.equal(result.options.contributionMode, "voluntary");
+  assert.equal(result.sss.employee, 0);
+  assert.equal(result.philhealth.employee, 660);
+  assert.equal(result.tax.mode, "none");
+  assert.equal(result.tax.total, 0);
+  assert.equal(normalizeDeductionOptions({}, "cos", settings).ewtRate, 0.02);
+});

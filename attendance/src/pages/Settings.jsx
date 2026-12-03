@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AlertCircle, CheckCircle, Loader, UserCircle, Moon, Sun, Save, KeyRound, Menu, X, LogOut, ShieldCheck, ChevronDown } from "lucide-react";
 import PageSkeleton from "../components/PageSkeleton";
@@ -7,6 +7,8 @@ import { getSidebarNavigation } from "../components/sidebarNavigation";
 import { clearAuthSession, getAuthToken, getAuthUserFromToken } from "../utils/authSession";
 import { getNetworkBasedSkeletonDelay, wait } from "../utils/networkSkeleton";
 import ThemeSettingsCard from "../components/ThemeSettingsCard";
+
+const DeductionSettingsCard = lazy(() => import("../components/DeductionSettingsCard"));
 
 const OFFICE_OPTIONS = [
   "tourism",
@@ -656,6 +658,14 @@ export default function Settings() {
         </div>
 
         {role === "admin" && <ThemeSettingsCard dark={isDarkMode} token={token} />}
+
+        {["admin", "hr", "accounting"].includes(role) && (
+          <div id="government-deductions" className="scroll-mt-24">
+            <Suspense fallback={<div className={`rounded-2xl border p-6 text-sm ${isDarkMode ? "border-slate-700 bg-slate-800 text-slate-400" : "border-slate-200 bg-white text-slate-500"}`}>Loading government deduction settings…</div>}>
+              <DeductionSettingsCard dark={isDarkMode} token={token} />
+            </Suspense>
+          </div>
+        )}
       </div>
       </div>
     </div>

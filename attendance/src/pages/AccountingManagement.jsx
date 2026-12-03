@@ -133,6 +133,7 @@ export default function AccountingManagement() {
   const [salaryOtherDeduction, setSalaryOtherDeduction] = useState("");
   const [salaryAutoGovernmentDeductions, setSalaryAutoGovernmentDeductions] = useState(true);
   const [salaryDeductionOptions, setSalaryDeductionOptions] = useState({});
+  const [deductionConfig, setDeductionConfig] = useState(null);
   const [salaryStatus, setSalaryStatus] = useState("pending");
   const [salaryOffice, setSalaryOffice] = useState(DEFAULT_OFFICE);
 
@@ -378,6 +379,16 @@ export default function AccountingManagement() {
   useEffect(() => {
     fetchData();
   }, [API, token, month, year, search, officeFilter]);
+
+  useEffect(() => {
+    if (!token) return undefined;
+    let active = true;
+    fetch(`${API}/api/deduction-settings`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => { if (active && data?.settings) setDeductionConfig(data.settings); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [API, token]);
 
   useEffect(() => {
     if (!salaryPreview || !salaryEmployeeBiometricId.trim() || !salaryPayPeriodStart || !salaryPayPeriodEnd) return undefined;
@@ -1248,6 +1259,7 @@ export default function AccountingManagement() {
                       value={salaryDeductionOptions}
                       onChange={setSalaryDeductionOptions}
                       isDarkMode={isDarkMode}
+                      config={deductionConfig}
                       disabled={!salaryAutoGovernmentDeductions}
                     />
                     <input type="number" min="0" step="0.01" value={salaryAllowance} onChange={(event) => setSalaryAllowance(event.target.value)} aria-label="Allowance" placeholder="Allowance" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
@@ -1444,6 +1456,7 @@ export default function AccountingManagement() {
                       value={profileDeductionOptions}
                       onChange={setProfileDeductionOptions}
                       isDarkMode={isDarkMode}
+                      config={deductionConfig}
                       disabled={!profileAutoGovernmentDeductions}
                     />
                     {profileCategory === "job_order" ? (

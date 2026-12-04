@@ -348,7 +348,7 @@ const extractDateTimeParts = (value) => {
   };
 };
 
-const assignDailyTimeSlots = (rawTimeValues) => {
+export const assignDailyTimeSlots = (rawTimeValues) => {
   // Convert all punches to comparable seconds, de-duplicate, and sort chronologically.
   const uniqueSortedSeconds = Array.from(
     new Set((rawTimeValues || []).map(toTimeSeconds).filter((seconds) => Number.isFinite(seconds)))

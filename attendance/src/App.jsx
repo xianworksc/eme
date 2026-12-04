@@ -18,6 +18,10 @@ const EmployeeDirectory = lazy(() => import("./pages/EmployeeDirectory"));
 const SalarySchedule = lazy(() => import("./pages/SalarySchedule"));
 const OfficialTime = lazy(() => import("./pages/OfficialTime"));
 const AccountingManagement = lazy(() => import("./pages/AccountingManagement"));
+// Face recognition screens pull in face-api.js, so they are loaded on demand.
+const FaceAttendance = lazy(() => import("./pages/FaceAttendance"));
+const FaceAttendanceAdmin = lazy(() => import("./pages/FaceAttendanceAdmin"));
+const AttendanceKiosk = lazy(() => import("./pages/AttendanceKiosk"));
 const prefersDark = () => (localStorage.getItem("theme") || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
 
 export default function App() {
@@ -31,6 +35,34 @@ export default function App() {
         <Route path="/" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route
+          path="/kiosk"
+          element={(
+            <Suspense fallback={<PageSkeleton dark={prefersDark()} type="auth" />}>
+              <AttendanceKiosk />
+            </Suspense>
+          )}
+        />
+        <Route
+          path="/face-attendance"
+          element={(
+            <ProtectedRoute allowedRoles={["admin", "staff", "hr", "accounting"]}>
+              <Suspense fallback={<PageSkeleton dark={prefersDark()} type="dashboard" />}>
+                <FaceAttendance />
+              </Suspense>
+            </ProtectedRoute>
+          )}
+        />
+        <Route
+          path="/attendance/face"
+          element={(
+            <ProtectedRoute allowedRoles={["admin", "hr"]}>
+              <Suspense fallback={<PageSkeleton dark={prefersDark()} type="dashboard" />}>
+                <FaceAttendanceAdmin />
+              </Suspense>
+            </ProtectedRoute>
+          )}
+        />
         <Route
           path="/admin/dashboard"
           element={(

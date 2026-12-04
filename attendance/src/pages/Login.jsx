@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Eye, EyeOff, Mail, Lock, AlertCircle, CheckCircle, Loader, Moon, Sun } from "lucide-react";
+import { Eye, EyeOff, Mail, Lock, AlertCircle, CheckCircle, Loader, Moon, ScanFace, Sun } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import PageSkeleton from "../components/PageSkeleton";
 import { getNetworkBasedSkeletonDelay } from "../utils/networkSkeleton";
@@ -441,6 +441,16 @@ export default function Login() {
                   Sign up
                 </Link>
               </p>
+
+              <Link
+                to="/kiosk"
+                className={`mt-4 flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium transition-colors ${
+                  isDarkMode ? "border-slate-600 text-slate-200 hover:bg-slate-700" : "border-slate-300 text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                <ScanFace className="w-4 h-4" />
+                Record attendance with face (kiosk)
+              </Link>
             </form>
             </div>
           </div>

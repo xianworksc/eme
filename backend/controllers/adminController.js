@@ -279,11 +279,10 @@ const trainAbsenceModel = (samples, labels) => {
 };
 
 const withProfilePictureUrl = (req, user) => {
-  const { faceDescriptors, ...payload } = user.toJSON ? user.toJSON() : user;
+  const payload = user.toJSON ? user.toJSON() : user;
 
   return {
     ...payload,
-    ...(faceDescriptors !== undefined ? { faceRegistered: Boolean(faceDescriptors) } : {}),
     profilePictureUrl: payload.profilePicturePath
       ? `${req.protocol}://${req.get("host")}/${String(payload.profilePicturePath).replace(/\\/g, "/")}`
       : null

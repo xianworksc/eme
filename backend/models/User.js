@@ -117,16 +117,6 @@ const User = sequelize.define(
       type: DataTypes.BOOLEAN,
       allowNull: false,
       defaultValue: false
-    },
-    // Face recognition enrollment: JSON array of 128-number descriptors
-    // (see utils/faceRecognition.js). Never send this to the client.
-    faceDescriptors: {
-      type: DataTypes.TEXT("medium"),
-      allowNull: true
-    },
-    faceRegisteredAt: {
-      type: DataTypes.DATE,
-      allowNull: true
     }
   },
   {

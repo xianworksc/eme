@@ -6,8 +6,6 @@ import {
   Contact,
   FileSpreadsheet,
   LayoutDashboard,
-  ScanFace,
-  ShieldCheck,
   Settings,
   Users,
   Wallet
@@ -18,8 +16,6 @@ import {
 const PAGES = {
   adminDashboard: { label: "Dashboard", to: "/admin/dashboard", icon: LayoutDashboard, roles: ["admin"] },
   staffDashboard: { label: "Dashboard", to: "/staff/dashboard", icon: LayoutDashboard, roles: ["hr", "accounting", "staff"] },
-  faceAttendance: { label: "Face Attendance", to: "/face-attendance", icon: ScanFace, roles: ["admin", "hr", "accounting", "staff"] },
-  faceVerification: { label: "Face Verification", to: "/attendance/face", icon: ShieldCheck, roles: ["admin", "hr"] },
   employees: { label: "Employees", to: "/employees", icon: Contact, roles: ["admin", "hr"] },
   attendance: { label: "Attendance Records", to: "/attendance/records", icon: FileSpreadsheet, roles: ["admin", "hr"] },
   officialTime: { label: "Official Time", to: "/official-time", icon: CalendarClock, roles: ["admin", "hr"] },
@@ -35,9 +31,9 @@ const PAGES = {
 // HR and accounting follow, then system administration. Absence forecasting
 // is attendance analytics, so it closes the Time & Attendance group.
 const SECTIONS = [
-  { id: "overview", label: null, items: ["adminDashboard", "staffDashboard", "faceAttendance"] },
+  { id: "overview", label: null, items: ["adminDashboard", "staffDashboard"] },
   { id: "people", label: "People", items: ["employees"] },
-  { id: "time", label: "Time & Attendance", items: ["attendance", "faceVerification", "officialTime", "leaves", "forecasting"] },
+  { id: "time", label: "Time & Attendance", items: ["attendance", "officialTime", "leaves", "forecasting"] },
   { id: "payroll", label: "Payroll", items: ["accounting", "salaryGrades"] },
   { id: "system", label: "System", items: ["users", "settings"] }
 ];

@@ -4,7 +4,6 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import User from "../models/User.js";
-import { validateNewFaceEnrollment } from "./faceAttendanceController.js";
 
 const VALID_OFFICES = [
   "tourism",
@@ -108,12 +107,6 @@ export const register = async (req, res) => {
       return res.status(409).json({ message: "Email already registered." });
     }
 
-    // Face registration is mandatory: it is what face attendance verifies against.
-    const faceEnrollment = await validateNewFaceEnrollment(req.body.faceDescriptors);
-    if (faceEnrollment.error) {
-      return res.status(faceEnrollment.status).json({ message: faceEnrollment.error });
-    }
-
     const hash = await bcrypt.hash(password, 10);
 
     const user = await User.create({
@@ -129,9 +122,7 @@ export const register = async (req, res) => {
       department,
       position,
       employeeCategory,
-      shiftSchedule,
-      faceDescriptors: JSON.stringify(faceEnrollment.descriptors),
-      faceRegisteredAt: new Date()
+      shiftSchedule
     });
 
     res.json({
@@ -143,7 +134,6 @@ export const register = async (req, res) => {
       offices: user.college,
       campus: user.campus,
       college: user.college,
-      faceRegistered: true,
       message: "Registration successful"
     });
 

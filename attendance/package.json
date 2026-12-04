@@ -4,17 +4,13 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "postinstall": "node scripts/copy-face-models.mjs",
-    "predev": "node scripts/copy-face-models.mjs",
     "dev": "vite",
-    "prebuild": "node scripts/copy-face-models.mjs",
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview"
   },
   "dependencies": {
     "@fontsource/source-sans-3": "^5.3.1",
-    "@vladmandic/face-api": "^1.7.15",
     "datatables.net-buttons-dt": "^4.1.4",
     "datatables.net-dt": "^3.1.6",
     "datatables.net-react": "^2.0.1",

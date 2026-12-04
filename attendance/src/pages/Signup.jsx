@@ -3,7 +3,6 @@ import { AlertCircle, CheckCircle, ChevronDown, Eye, EyeOff, Fingerprint, Gradua
 import { Link, useNavigate } from "react-router-dom";
 import PageSkeleton from "../components/PageSkeleton";
 import { getNetworkBasedSkeletonDelay } from "../utils/networkSkeleton";
-import FaceEnrollment from "../components/face/FaceEnrollment";
 
 const OFFICE_OPTIONS = [
   { value: "tourism", label: "Tourism" },
@@ -54,8 +53,6 @@ export default function Signup() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
-  const [faceDescriptors, setFaceDescriptors] = useState(null);
-  const [faceEnrollmentKey, setFaceEnrollmentKey] = useState(0);
 
   const API = import.meta.env.VITE_API_URL;
   const navigate = useNavigate();
@@ -115,10 +112,6 @@ export default function Signup() {
       errors.confirmPassword = "Passwords do not match.";
     }
 
-    if (!faceDescriptors || faceDescriptors.length < 3) {
-      errors.face = "Face registration is required. Capture your face to continue.";
-    }
-
     return errors;
   };
 
@@ -155,8 +148,7 @@ export default function Signup() {
           position: position.trim(),
           employeeCategory,
           shiftSchedule: shiftSchedule.trim(),
-          password,
-          faceDescriptors
+          password
         })
       });
 
@@ -175,8 +167,6 @@ export default function Signup() {
         setShiftSchedule("");
         setPassword("");
         setConfirmPassword("");
-        setFaceDescriptors(null);
-        setFaceEnrollmentKey((key) => key + 1);
 
         setTimeout(() => navigate("/"), 1200);
         return;
@@ -462,23 +452,6 @@ export default function Signup() {
                     />
                     {fieldErrors.shiftSchedule && <p className={`text-xs mt-1 ${isDarkMode ? "text-red-300" : "text-red-600"}`}>{fieldErrors.shiftSchedule}</p>}
                   </div>
-                </div>
-
-                <div>
-                  <label className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Face Registration</label>
-                  <p className={`text-xs mb-3 ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>
-                    Required. Your face is used to verify you when you record attendance.
-                  </p>
-                  <FaceEnrollment
-                    key={faceEnrollmentKey}
-                    isDarkMode={isDarkMode}
-                    onComplete={(descriptors) => {
-                      setFaceDescriptors(descriptors);
-                      setFieldErrors((current) => ({ ...current, face: undefined }));
-                    }}
-                    onReset={() => setFaceDescriptors(null)}
-                  />
-                  {fieldErrors.face && <p className={`text-xs mt-2 ${isDarkMode ? "text-red-300" : "text-red-600"}`}>{fieldErrors.face}</p>}
                 </div>
 
                 <div>

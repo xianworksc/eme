@@ -15,7 +15,6 @@ import salaryGradeRoutes from "./routes/salaryGradeRoutes.js";
 import officialTimeRoutes from "./routes/officialTimeRoutes.js";
 import deductionSettingsRoutes from "./routes/deductionSettingsRoutes.js";
 import analyticsRoutes from "./routes/analyticsRoutes.js";
-import faceAttendanceRoutes from "./routes/faceAttendanceRoutes.js";
 import sequelize from "./config/database.js";
 
 dotenv.config();
@@ -82,8 +81,7 @@ app.use(cors({
   allowedHeaders: ["Content-Type","Authorization"]
 }));
 
-// Face registration sends several 128-number descriptors with the form.
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json());
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
 /* ROUTES */
@@ -97,7 +95,6 @@ app.use("/api/salary-grades", salaryGradeRoutes);
 app.use("/api/official-time", officialTimeRoutes);
 app.use("/api/deduction-settings", deductionSettingsRoutes);
 app.use("/api/analytics", analyticsRoutes);
-app.use("/api/face-attendance", faceAttendanceRoutes);
 
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {
@@ -295,9 +292,7 @@ const ensureUserEmploymentColumns = async () => {
     ["salaryGrade", { type: DataTypes.INTEGER, allowNull: true }],
     ["salaryStep", { type: DataTypes.INTEGER, allowNull: true }],
     ["salaryGradeUpdatedAt", { type: DataTypes.DATE, allowNull: true }],
-    ["salaryGradeUpdatedBy", { type: DataTypes.INTEGER, allowNull: true }],
-    ["faceDescriptors", { type: DataTypes.TEXT("medium"), allowNull: true }],
-    ["faceRegisteredAt", { type: DataTypes.DATE, allowNull: true }]
+    ["salaryGradeUpdatedBy", { type: DataTypes.INTEGER, allowNull: true }]
   ];
 
   for (const [name, definition] of employmentColumns) {

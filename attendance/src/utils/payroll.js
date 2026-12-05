@@ -1,4 +1,5 @@
 import { getAuthToken } from "./authSession";
+import { DEFAULT_DEDUCTION_TYPES, jsonList } from "./deductionTypes";
 
 // Payroll helpers shared by the batch payroll page and the employee
 // "My Payslips" page. The pay period is a whole month by default (half 0);
@@ -76,6 +77,18 @@ export const fetchPayrollBatchRecords = (API, { start, end, campus }) => {
 export const releasePayslips = (API, recordIds) => request(API, "/api/payroll/batch/release", { method: "POST", body: { recordIds } });
 export const discardPayslipDrafts = (API, recordIds) => request(API, "/api/payroll/batch/discard", { method: "POST", body: { recordIds } });
 export const fetchMyPayslips = (API) => request(API, "/api/payroll/my-payslips");
+
+// Standing deductions (loans etc.) per employee.
+export const fetchDeductionEmployees = (API, { campus, month } = {}) => {
+  const params = new URLSearchParams();
+  if (campus) params.set("campus", campus);
+  if (month) params.set("month", month);
+  return request(API, `/api/payroll/deductions/employees?${params}`);
+};
+export const fetchEmployeeDeductions = (API, employeeBiometricId) => request(API, `/api/payroll/deductions?${new URLSearchParams({ employeeBiometricId })}`);
+export const createEmployeeDeduction = (API, body) => request(API, "/api/payroll/deductions", { method: "POST", body });
+export const updateEmployeeDeduction = (API, id, body) => request(API, `/api/payroll/deductions/${id}`, { method: "PUT", body });
+export const deleteEmployeeDeduction = (API, id) => request(API, `/api/payroll/deductions/${id}`, { method: "DELETE" });
 export const fetchMyPayslip = (API, id) => request(API, `/api/payroll/my-payslips/${id}`);
 
 /**
@@ -156,8 +169,14 @@ const otherAllowanceOf = (record) => {
  * Combines the payslips of one month (the 1st–15th and 16th–end halves, or
  * a single monthly payslip) into the printed payslip layout: compensations,
  * deductions, totals and the First/Second Half net pay.
+ *
+ * `deductionTypes` are the loan lines from the payslip settings. Each loan
+ * taken (record.deductionItems) is printed on its line; the rest of
+ * otherDeduction is the one-time "Other Deductions / Loans" amount, and
+ * loans that could not be taken (record.undeductedItems) are returned as
+ * `undeducted`.
  */
-export const buildPayslipDocument = (payslips = []) => {
+export const buildPayslipDocument = (payslips = [], { deductionTypes = DEFAULT_DEDUCTION_TYPES } = {}) => {
   const records = [...payslips].filter(Boolean).sort((a, b) => String(a.payPeriodStart).localeCompare(String(b.payPeriodStart)));
   const sum = (pick) => round2(records.reduce((total, record) => total + pick(record), 0));
   const fullBasic = sum(fullBasicOf);
@@ -177,23 +196,48 @@ export const buildPayslipDocument = (payslips = []) => {
 
   const line = (label, amount = 0, indent = false) => ({ label, amount: round2(amount), indent });
   const heading = (label) => ({ label, heading: true });
+  // Loans taken, by deduction type (types no longer in the settings keep
+  // the label saved on the payslip).
+  const types = (Array.isArray(deductionTypes) && deductionTypes.length ? deductionTypes : DEFAULT_DEDUCTION_TYPES).map((type) => ({ ...type }));
+  const loanByType = new Map();
+  for (const record of records) {
+    for (const item of jsonList(record.deductionItems)) {
+      const typeId = item.typeId || "other";
+      loanByType.set(typeId, round2((loanByType.get(typeId) || 0) + num(item.amount)));
+      if (!types.some((type) => type.id === typeId)) types.push({ id: typeId, label: item.label || "Other deduction", group: item.group || "other", active: true });
+    }
+  }
+  const itemsOf = (record) => jsonList(record.deductionItems).reduce((total, item) => total + num(item.amount), 0);
+  const oneTimeOther = sum((record) => Math.max(0, num(record.otherDeduction) - itemsOf(record)));
+  // Hidden types are left out unless this payslip has an amount for them.
+  const loanLines = (group, indent) => types
+    .filter((type) => type.group === group && (type.active !== false || loanByType.get(type.id)))
+    .map((type) => line(type.label, loanByType.get(type.id) || 0, indent));
+
   const deductions = [
     line(taxLabel, sum((record) => num(record.taxDeduction))),
     heading("GSIS"),
     line("Life and Retirement Insurance Premium", sum((record) => num(record.gsisDeduction)), true),
-    ...["Salary/Consolidated Loan", "Policy Loan (Regular)", "Policy Loan (Optional)", "Unlimited Optional Life Insurance",
-      "Emergency/Calamity Loan", "Multi-Purpose Loan - Lite", "Financial Assistance Loan (GFAL)", "Multi-Purpose Loan",
-      "Computer Loan", "Solar Energy Loan", "E-Bike Loan"].map((label) => line(label, 0, true)),
+    ...loanLines("gsis", true),
     heading("HDMF"),
     line("Pag-IBIG Premium", sum((record) => num(record.pagibigDeduction)), true),
-    ...["Pag-IBIG Premium (MP2)", "Pag-IBIG Multi-purpose Loan", "Pag-IBIG Calamity Loan", "Pag-IBIG Housing Loan"].map((label) => line(label, 0, true)),
+    ...loanLines("hdmf", true),
     line("PhilHealth Contribution", sum((record) => num(record.philhealthDeduction))),
-    line("Land Bank of the Philippines Salary Loan"),
-    line("MCCCEC or PCCEC"),
+    ...loanLines("other", false),
     line("Social Security System Contribution", sum((record) => num(record.sssDeduction))),
-    line("Other Deductions / Loans", sum((record) => num(record.otherDeduction))),
+    line("Other Deductions / Loans", oneTimeOther),
     line("Leave Without Pay/Undertime", lwop)
   ];
+
+  // Loans on record that could not be deducted (net pay floor) — the
+  // employee pays these directly to the lender.
+  const undeducted = records.flatMap((record) => jsonList(record.undeductedItems).map((item) => ({
+    label: item.label,
+    reference: item.reference || "",
+    amount: round2(item.amount),
+    reason: item.reason || "",
+    period: formatPeriod(record.payPeriodStart, record.payPeriodEnd)
+  })));
 
   const grossEarned = round2(compensations.reduce((total, item) => total + item.amount, 0));
   const totalDeductions = round2(sum((record) => num(record.totalDeduction)) + lwop);
@@ -231,6 +275,7 @@ export const buildPayslipDocument = (payslips = []) => {
     firstHalf,
     secondHalf,
     totalNet,
+    undeducted,
     pendingHalf,
     hasDraft: records.some((record) => record.payslipStatus && record.payslipStatus !== "released"),
     employerShare: sum((record) => num(record.employerContribution)),

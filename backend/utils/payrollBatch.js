@@ -8,6 +8,7 @@
 // are split evenly between the halves and PERA is paid half per period. Job
 // order pay is always the daily rate × days worked in the period.
 
+import { sumDeductionItems } from "./payslipDeductions.js";
 import { DEFAULT_PAYSLIP_SETTINGS, peraForPeriod } from "./organizationSettings.js";
 
 // Default PERA (₱2,000 a month for regular employees); admins change it in
@@ -123,6 +124,9 @@ export const buildPayslipInputs = ({ employeeCategory, defaults, pera = DEFAULT_
   const sameCategory = Boolean(defaults) && String(defaults.employeeCategory || "").toLowerCase() === category;
   const sourceFrequency = defaults?.payFrequency || "monthly";
   const carry = (key) => (defaults ? toPeriodAmount(defaults[key] || 0, sourceFrequency, frequency) : 0);
+  // Loans on the last payslip come from the standing deductions again; only
+  // its one-time "other" amount carries over.
+  const carriedItems = defaults ? toPeriodAmount(sumDeductionItems(defaults.deductionItems), sourceFrequency, frequency) : 0;
   const peraAmount = peraForPeriod(pera, category, frequency === "semi_monthly" ? 0.5 : 1);
 
   // Other allowances (subsistence, laundry, …) carry over from the last
@@ -140,7 +144,7 @@ export const buildPayslipInputs = ({ employeeCategory, defaults, pera = DEFAULT_
     dailyRate: sameCategory ? Number(defaults.dailyRate || 0) : 0,
     pera: peraAmount,
     allowance,
-    otherDeduction: carry("otherDeduction"),
+    otherDeduction: Math.max(0, money(carry("otherDeduction") - carriedItems)),
     taxDeduction: carry("taxDeduction"),
     sssDeduction: carry("sssDeduction"),
     gsisDeduction: carry("gsisDeduction"),
@@ -182,6 +186,17 @@ export const sanitizeBatchOverrides = (raw) => {
   const overrides = {};
   const errors = [];
   if (!raw || typeof raw !== "object") return { overrides, errors };
+  // Per-loan amounts: item_<standing deduction id>.
+  for (const [key, rawValue] of Object.entries(raw)) {
+    const match = /^item_(\d{1,10})$/.exec(key);
+    if (!match || rawValue === undefined || rawValue === null || rawValue === "") continue;
+    const value = Number(rawValue);
+    if (!Number.isFinite(value) || value < 0) {
+      errors.push("Loan and deduction amounts must be 0 or more.");
+      continue;
+    }
+    overrides.items = { ...(overrides.items || {}), [match[1]]: money(value) };
+  }
   for (const key of BATCH_EDITABLE_FIELDS) {
     if (raw[key] === undefined || raw[key] === null || raw[key] === "") continue;
     if (key === "remarks") {
@@ -240,8 +255,23 @@ export const applyBatchOverrides = (payload, overrides = {}) => {
  * Review flags for one row, shown to the reviewer before anything is saved.
  * level "block" rows cannot be created until fixed; "warn" rows can.
  */
-export const batchRowFlags = ({ resolution, existingRecord, error, period, today, hasAccount, computation }) => {
+export const batchRowFlags = ({ resolution, existingRecord, error, period, today, hasAccount, computation, undeducted = [], minimumNetPay = 0 }) => {
   const flags = [];
+  const skippedForFloor = undeducted.filter((item) => !/reviewer/i.test(item.reason || ""));
+  if (skippedForFloor.length) {
+    flags.push({
+      level: "warn",
+      code: "undeducted",
+      message: `${skippedForFloor.length} loan/deduction${skippedForFloor.length === 1 ? " was" : "s were"} not taken so net pay stays at least ₱${Number(minimumNetPay).toLocaleString("en-PH", { minimumFractionDigits: 2 })}: ${skippedForFloor.map((item) => item.label).join(", ")}. ${skippedForFloor.length === 1 ? "It is" : "They are"} printed on the payslip as undeducted.`
+    });
+  }
+  if (computation && !error && minimumNetPay > 0 && Number(computation.netSalary) < minimumNetPay && Number(computation.grossSalary || 0) > 0) {
+    flags.push({
+      level: "warn",
+      code: "below_minimum_net",
+      message: `Net pay is below the ₱${Number(minimumNetPay).toLocaleString("en-PH", { minimumFractionDigits: 2 })} minimum take-home pay (GAA). Review the deductions.`
+    });
+  }
   if (existingRecord) {
     const samePeriod = !period || (existingRecord.payPeriodStart === undefined)
       || (String(existingRecord.payPeriodStart).slice(0, 10) === period.start && String(existingRecord.payPeriodEnd).slice(0, 10) === period.end);

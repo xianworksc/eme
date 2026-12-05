@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { AlertCircle, CheckCircle, Loader, UserCircle, Moon, Sun, Save, KeyRound, Menu, X, LogOut, Building2, Receipt, Palette, Landmark } from "lucide-react";
+import { AlertCircle, CheckCircle, Loader, UserCircle, Moon, Sun, Save, KeyRound, Menu, X, LogOut, Building2, Receipt, Palette, Landmark, HandCoins } from "lucide-react";
 import PageSkeleton from "../components/PageSkeleton";
 import SidebarBranding from "../components/SidebarBranding";
 import SidebarNav from "../components/SidebarNav";
@@ -9,6 +9,7 @@ import { getNetworkBasedSkeletonDelay, wait } from "../utils/networkSkeleton";
 import ThemeSettingsCard from "../components/ThemeSettingsCard";
 
 const DeductionSettingsCard = lazy(() => import("../components/DeductionSettingsCard"));
+const DeductionTypesCard = lazy(() => import("../components/DeductionTypesCard"));
 const OrganizationSettingsCard = lazy(() => import("../components/BrandingSettingsCards").then((module) => ({ default: module.OrganizationSettingsCard })));
 const PayslipSettingsCard = lazy(() => import("../components/BrandingSettingsCards").then((module) => ({ default: module.PayslipSettingsCard })));
 
@@ -17,6 +18,7 @@ const SECTIONS = {
   account: { title: "Account Settings", description: "Your profile, office and password.", icon: UserCircle },
   organization: { title: "Organization & Branding", description: "Office name, address, contact details and logos used across the app.", icon: Building2 },
   payslip: { title: "Payslip & PERA", description: "Payslip header, certifying officer, signature and the PERA amount.", icon: Receipt },
+  loanTypes: { title: "Loan & Deduction Types", description: "Loan lines on the payslip and the minimum net take-home pay.", icon: HandCoins },
   theme: { title: "System Theme", description: "Colors used across the app.", icon: Palette },
   deductions: { title: "Government Deductions", description: "GSIS, PhilHealth, Pag-IBIG, SSS and withholding tax rates.", icon: Landmark }
 };
@@ -671,6 +673,12 @@ export default function Settings({ section: sectionProp = "account" }) {
         {section === "payslip" && role === "admin" && (
           <Suspense fallback={<div className={`rounded-2xl border p-6 text-sm ${isDarkMode ? "border-slate-700 bg-slate-800 text-slate-400" : "border-slate-200 bg-white text-slate-500"}`}>Loading payslip settings…</div>}>
             <PayslipSettingsCard dark={isDarkMode} />
+          </Suspense>
+        )}
+
+        {section === "loanTypes" && role === "admin" && (
+          <Suspense fallback={<div className={`rounded-2xl border p-6 text-sm ${isDarkMode ? "border-slate-700 bg-slate-800 text-slate-400" : "border-slate-200 bg-white text-slate-500"}`}>Loading deduction types…</div>}>
+            <DeductionTypesCard dark={isDarkMode} />
           </Suspense>
         )}
 

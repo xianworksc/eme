@@ -948,6 +948,7 @@ const resolvePayslipDefaults = async (employeeBiometricId, payPeriodStart) => {
       philhealthDeduction: Number(latest.philhealthDeduction || 0),
       pagibigDeduction: Number(latest.pagibigDeduction || 0),
       otherDeduction: Number(latest.otherDeduction || 0),
+      deductionItems: latest.deductionItems || null,
       autoGovernmentDeductions: latest.autoGovernmentDeductions !== false,
       deductionOptions: latest.deductionOptions,
       campus: latest.campus

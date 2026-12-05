@@ -14,9 +14,11 @@ import {
   X,
   XCircle
 } from "lucide-react";
+import { Link } from "react-router-dom";
 import AppShell from "../components/AppShell";
 import PayslipView from "../components/PayslipView";
 import { usePayslipSettings } from "../utils/organization";
+import { deductionTypeLabel, deductionTypesOf } from "../utils/deductionTypes";
 import { getAuthUserFromToken } from "../utils/authSession";
 import { DEPARTMENTS, formatDepartmentLabel } from "../utils/departments";
 import {
@@ -87,7 +89,9 @@ export default function BatchPayroll() {
   // The other half of the month for the payslip being viewed (the payslip
   // shows the whole month).
   const [viewCompanion, setViewCompanion] = useState(null);
-  const { pera: peraSetting } = usePayslipSettings();
+  const payslipSettings = usePayslipSettings();
+  const peraSetting = payslipSettings.pera;
+  const deductionTypes = deductionTypesOf(payslipSettings);
   const peraGroups = { regular: "regular", cos: "COS", job_order: "job order" };
   const timers = useRef({});
   const requestSeq = useRef({});
@@ -463,6 +467,29 @@ export default function BatchPayroll() {
             </label>
             {Number(c.overtimePay) > 0 && <span className={`pb-1.5 text-xs ${muted}`}>= {formatMoney(c.overtimePay)}</span>}
           </div>
+          <fieldset className="space-y-2">
+            <legend className={`text-xs font-semibold ${strong}`}>Loans &amp; other deductions</legend>
+            {(row.standingDeductions || []).length === 0 && (
+              <p className={`text-xs ${muted}`}>No loans on record. <Link to="/payroll/deductions" className="underline">Add loans in Loans &amp; Deductions</Link>.</p>
+            )}
+            {(row.standingDeductions || []).map((deduction) => {
+              const skipped = (c.undeductedItems || []).find((item) => item.deductionId === deduction.id);
+              const label = deductionTypeLabel(deductionTypes, deduction.typeId);
+              return (
+                <label key={deduction.id} className="block space-y-1">
+                  <span className={`block text-xs ${muted}`}>
+                    {label}{deduction.reference ? ` · ${deduction.reference}` : ""} <span className="whitespace-nowrap">({formatMoney(deduction.monthlyAmount)}/mo)</span>
+                  </span>
+                  <input type="number" min="0" step="0.01" className={cellInput} value={fieldValue(row, `item_${deduction.id}`)} disabled={disabled} onChange={(event) => editRow(id, `item_${deduction.id}`, event.target.value)} />
+                  {skipped && <span className={`block text-xs ${isDarkMode ? "text-amber-300" : "text-amber-700"}`}>{skipped.reason} Enter an amount to take it anyway.</span>}
+                </label>
+              );
+            })}
+            <label className="block space-y-1">
+              <span className={`block text-xs ${muted}`}>Other deduction (this payslip only)</span>
+              <input type="number" min="0" step="0.01" className={cellInput} value={fieldValue(row, "otherDeduction")} disabled={disabled} onChange={(event) => editRow(id, "otherDeduction", event.target.value)} />
+            </label>
+          </fieldset>
           <label className={`flex items-center gap-2 ${strong}`}>
             <input type="checkbox" checked={autoDeductions} disabled={disabled} onChange={(event) => editRow(id, "autoGovernmentDeductions", event.target.checked)} />
             Compute government deductions and tax automatically
@@ -500,12 +527,23 @@ export default function BatchPayroll() {
                 {Number(c.philhealthDeduction) > 0 && <tr><td className="py-0.5">PhilHealth</td><td className="text-right tabular-nums">−{formatMoney(c.philhealthDeduction)}</td></tr>}
                 {Number(c.pagibigDeduction) > 0 && <tr><td className="py-0.5">Pag-IBIG</td><td className="text-right tabular-nums">−{formatMoney(c.pagibigDeduction)}</td></tr>}
                 {Number(c.taxDeduction) > 0 && <tr><td className="py-0.5">Tax</td><td className="text-right tabular-nums">−{formatMoney(c.taxDeduction)}</td></tr>}
-                {Number(c.otherDeduction) > 0 && <tr><td className="py-0.5">Other deductions</td><td className="text-right tabular-nums">−{formatMoney(c.otherDeduction)}</td></tr>}
+                {(c.deductionItems || []).map((item) => (
+                  <tr key={item.deductionId}><td className="py-0.5">{item.label}</td><td className="text-right tabular-nums">−{formatMoney(item.amount)}</td></tr>
+                ))}
+                {Number(c.miscDeduction ?? c.otherDeduction) > 0 && <tr><td className="py-0.5">Other deductions</td><td className="text-right tabular-nums">−{formatMoney(c.miscDeduction ?? c.otherDeduction)}</td></tr>}
                 <tr className={`border-t font-semibold ${rule}`}><td className="pt-1">Net pay</td><td className="pt-1 text-right tabular-nums">{formatMoney(c.netSalary)}</td></tr>
               </tbody>
             </table>
           ) : (
             <p className={isDarkMode ? "text-red-300" : "text-red-700"}>{row.error || "Cannot compute this payslip."}</p>
+          )}
+          {(c.undeductedItems || []).length > 0 && (
+            <div className={`rounded-lg border p-2 text-xs ${isDarkMode ? "border-amber-500/30 text-amber-200" : "border-amber-200 bg-amber-50 text-amber-800"}`}>
+              <p className="font-semibold">Undeducted obligations (printed on the payslip)</p>
+              <ul className="mt-1 space-y-0.5">
+                {c.undeductedItems.map((item) => <li key={item.deductionId}>{item.label}: {formatMoney(item.amount)}</li>)}
+              </ul>
+            </div>
           )}
           {row.salaryGradeInfo?.label && <p className={`text-xs ${muted}`}>Assigned salary grade: {row.salaryGradeInfo.label}</p>}
         </div>
@@ -742,7 +780,7 @@ export default function BatchPayroll() {
                       <th className="px-2 py-2 text-right">PERA</th>
                       <th className="px-2 py-2 text-right" title="Subsistence, laundry and other allowances">Allowance</th>
                       <th className="px-2 py-2 text-right">Gov&apos;t + tax</th>
-                      <th className="px-2 py-2 text-right">Other ded.</th>
+                      <th className="px-2 py-2 text-right" title="Loans and other deductions (details under each employee)">Loans &amp; other</th>
                       <th className="px-2 py-2 text-right">Net pay</th>
                       <th className="px-2 py-2">Status</th>
                       <th className="w-8 px-2 py-2"><span className="sr-only">Details</span></th>
@@ -779,8 +817,13 @@ export default function BatchPayroll() {
                               <input type="number" min="0" step="0.01" className={cellInput} value={fieldValue(row, "allowance")} disabled={!editable} onChange={(event) => editRow(id, "allowance", event.target.value)} aria-label={`Allowance for ${row.employeeName}`} />
                             </td>
                             <td className={`px-2 py-3 text-right tabular-nums ${strong}`}>{c.netSalary !== undefined ? formatMoney(governmentTotal(c) + Number(c.taxDeduction || 0)) : "—"}</td>
-                            <td className="px-2 py-3 text-right">
-                              <input type="number" min="0" step="0.01" className={cellInput} value={fieldValue(row, "otherDeduction")} disabled={!editable} onChange={(event) => editRow(id, "otherDeduction", event.target.value)} aria-label={`Other deductions for ${row.employeeName}`} />
+                            <td className={`px-2 py-3 text-right tabular-nums ${strong}`}>
+                              {c.netSalary !== undefined ? formatMoney(c.otherDeduction) : "—"}
+                              {(c.deductionItems?.length > 0 || c.undeductedItems?.length > 0) && (
+                                <button type="button" onClick={() => toggleExpanded(id)} className={`block w-full text-right text-xs underline ${c.undeductedItems?.length ? (isDarkMode ? "text-amber-300" : "text-amber-700") : muted}`}>
+                                  {c.deductionItems?.length || 0} loan{c.deductionItems?.length === 1 ? "" : "s"}{c.undeductedItems?.length ? ` · ${c.undeductedItems.length} not taken` : ""}
+                                </button>
+                              )}
                             </td>
                             <td className={`px-2 py-3 text-right font-semibold tabular-nums ${strong}`}>
                               {recalculating.has(id) ? <Loader className="ml-auto h-4 w-4 animate-spin" aria-label="Recalculating" /> : c.netSalary !== undefined ? formatMoney(c.netSalary) : "—"}

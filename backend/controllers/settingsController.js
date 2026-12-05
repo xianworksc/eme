@@ -78,7 +78,7 @@ export const updateUiTheme = async (req, res) => {
 // ---------------------------------------------------------------------------
 
 const ORGANIZATION_FIELDS = ["name", "systemName", "address", "email", "website", "phone", "emailDomain", "logoUrl", "secondaryLogoUrl"];
-const PAYSLIP_FIELDS = ["title", "certifiedByName", "certifiedByPosition", "certifiedByLabel", "signatureUrl", "pera"];
+const PAYSLIP_FIELDS = ["title", "certifiedByName", "certifiedByPosition", "certifiedByLabel", "signatureUrl", "pera", "deductionTypes", "minimumNetPay"];
 const IMAGE_SLOTS = { logo: ["organization", "logoUrl"], secondaryLogo: ["organization", "secondaryLogoUrl"], signature: ["payslip", "signatureUrl"] };
 
 const pick = (body, fields) => fields.reduce((result, field) => {

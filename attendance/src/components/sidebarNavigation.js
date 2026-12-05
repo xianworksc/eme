@@ -59,6 +59,7 @@ const PAGES = {
       { label: "Organization & Branding", to: "/settings/organization", roles: ["admin"] },
       { label: "Payslip & PERA", to: "/settings/payslip", roles: ["admin"] },
       { label: "Loan & Deduction Types", to: "/settings/loan-types", roles: ["admin"] },
+      { label: "Service Credits", to: "/settings/service-credits", roles: ["admin", "hr"] },
       { label: "System Theme", to: "/settings/theme", roles: ["admin"] },
       { label: "Government Deductions", to: "/settings/deductions", roles: ["admin", "hr", "accounting"] }
     ]

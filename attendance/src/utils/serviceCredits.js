@@ -71,3 +71,5 @@ export const updateCocEntry = (API, id, body) => request(API, `/api/service-cred
 export const deleteCocEntry = (API, id) => request(API, `/api/service-credits/${id}`, { method: "DELETE" });
 export const fetchWellnessBalance = (API, userId, year) => request(API, `/api/leaves/wellness?${new URLSearchParams({ userId, ...(year ? { year } : {}) })}`);
 export const fetchMyLeaves = (API, year) => request(API, `/api/leaves/me${year ? `?${new URLSearchParams({ year })}` : ""}`);
+export const fetchServiceCreditSettings = (API) => request(API, "/api/settings/service-credits");
+export const saveServiceCreditSettings = (API, body) => request(API, "/api/settings/service-credits", { method: "PUT", body });

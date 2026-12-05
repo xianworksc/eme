@@ -176,6 +176,14 @@ export default function App() {
           )}
         />
         <Route
+          path="/settings/service-credits"
+          element={(
+            <ProtectedRoute allowedRoles={["admin", "hr"]}>
+              <Settings section="serviceCredits" />
+            </ProtectedRoute>
+          )}
+        />
+        <Route
           path="/settings/theme"
           element={(
             <ProtectedRoute allowedRoles={["admin"]}>

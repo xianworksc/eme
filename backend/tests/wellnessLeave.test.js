@@ -6,7 +6,9 @@ import {
   isLateWellnessFiling,
   isWellnessCovered,
   validateWellnessRequest,
-  wellnessDaysOf
+  wellnessDaysOf,
+  earliestWellnessStart,
+  validateWellnessApplication
 } from "../utils/wellnessLeave.js";
 import { buildCocLedger, sanitizeCocEntry } from "../utils/serviceCredits.js";
 import { OFFICIAL_TIME_PRESETS } from "../utils/officialTime.js";
@@ -100,4 +102,18 @@ test("a COC beginning balance is entered in hours, skips the monthly limit but n
   assert.match(sanitizeCocEntry({ workDate: "2026-10-31", dayType: "beginning_balance", hoursRendered: 130, authority: "x" }).errors.join(" "), /cannot be more than 120/);
   assert.match(sanitizeCocEntry({ workDate: "2026-10-31", dayType: "beginning_balance", hoursRendered: 10 }).errors.join(" "), /Certificate of COC Earned/);
   assert.match(sanitizeCocEntry({ workDate: "2026-10-31", dayType: "workday", hoursRendered: 30, authority: "OO" }).errors.join(" "), /24 in a day/);
+});
+
+test("wellness leave applied for in the portal: at least 5 days ahead, at most 3 days", () => {
+  const apply = (startDate, endDate = startDate, extra = {}) => validateWellnessApplication({ leave: { startDate, endDate, startDayFraction: 1, endDayFraction: 1, ...extra }, filedOn: "2026-12-03", schedule: standard });
+  assert.equal(earliestWellnessStart("2026-12-03"), "2026-12-08");
+  // Thursday Dec 3: Dec 8 (Tue) is 5 days ahead; Dec 7 is too soon.
+  assert.deepEqual(apply("2026-12-08"), []);
+  assert.match(apply("2026-12-07").join(" "), /at least 5 days before it starts.*earliest start date is Dec 8, 2026/);
+  assert.match(apply("2026-12-03").join(" "), /at least 5 days/);
+  // 3 workdays is the most per application; weekends in between do not count.
+  assert.deepEqual(apply("2026-12-08", "2026-12-10"), []);
+  assert.deepEqual(apply("2026-12-11", "2026-12-15"), []); // Fri, Mon, Tue
+  assert.match(apply("2026-12-08", "2026-12-11").join(" "), /at most 3 days at a time; these dates have 4 workdays/);
+  assert.match(apply("2026-12-10", "2026-12-08").join(" "), /valid date range/);
 });

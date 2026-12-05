@@ -27,6 +27,8 @@ export default function LeaveManagement() {
   const [month, setMonth] = useState(`${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, "0")}`);
   const [employees, setEmployees] = useState([]);
   const [leaves, setLeaves] = useState([]);
+  // Pending leave in any month (e.g. wellness leave employees applied for).
+  const [pendingLeaves, setPendingLeaves] = useState([]);
   const [search, setSearch] = useState("");
   const [department, setDepartment] = useState("all");
   const [loading, setLoading] = useState(true);
@@ -101,11 +103,13 @@ export default function LeaveManagement() {
     setLoading(true);
     setError("");
     try {
-      const [employeeResponse, leaveResponse] = await Promise.all([
+      const [employeeResponse, leaveResponse, pendingResponse] = await Promise.all([
         fetch(`${API}/api/attendance/employees`, { cache: "no-store", headers: { Authorization: `Bearer ${token}` } }),
-        fetch(`${API}/api/leaves?month=${encodeURIComponent(month)}`, { cache: "no-store", headers: { Authorization: `Bearer ${token}` } })
+        fetch(`${API}/api/leaves?month=${encodeURIComponent(month)}`, { cache: "no-store", headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`${API}/api/leaves?status=pending`, { cache: "no-store", headers: { Authorization: `Bearer ${token}` } })
       ]);
-      const [employeeData, leaveData] = await Promise.all([employeeResponse.json(), leaveResponse.json()]);
+      const [employeeData, leaveData, pendingData] = await Promise.all([employeeResponse.json(), leaveResponse.json(), pendingResponse.json().catch(() => ({}))]);
+      setPendingLeaves(pendingResponse.ok ? [...(pendingData.leaves || [])].sort((a, b) => String(a.startDate).localeCompare(String(b.startDate))) : []);
       if (!employeeResponse.ok) throw new Error(employeeData.message || "Unable to load employees.");
       if (!leaveResponse.ok) throw new Error(leaveData.message || "Unable to load leave records.");
       setEmployees(employeeData.employees || []);
@@ -242,6 +246,28 @@ export default function LeaveManagement() {
             <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"><span className="text-sm font-bold text-teal-700">{approvedCount}</span><span className="text-slate-600">Approved leave records</span></div>
             <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"><span className="text-sm font-bold text-orange-600">{pendingCount}</span><span className="text-slate-600">Pending review</span></div>
           </div>
+
+          {pendingLeaves.length > 0 && (
+            <section className="mb-4 rounded-2xl border border-amber-200 bg-amber-50/60 p-4 shadow-sm sm:p-5" aria-labelledby="pending-requests-heading">
+              <h2 id="pending-requests-heading" className="text-sm font-bold text-amber-900">Requests waiting for approval ({pendingLeaves.length})</h2>
+              <p className="mt-0.5 text-sm text-amber-800">Every pending leave, in any month. Wellness leave employees apply for in their portal shows up here.</p>
+              <ul className="mt-3 divide-y divide-amber-200 rounded-xl border border-amber-200 bg-white">
+                {pendingLeaves.map((leave) => (
+                  <li key={leave.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-800">{leave.employeeName} <span className="font-normal text-slate-500">· {leave.department || "Unassigned"}</span>{leave.selfFiled && <span className="ml-2 rounded-full bg-violet-100 px-2 py-0.5 text-xs font-medium text-violet-800">Applied in portal</span>}</p>
+                      <p className="text-sm text-slate-600">{LEAVE_TYPES.find(([value]) => value === leave.leaveType)?.[1] || leave.leaveType} · {formatDate(leave.startDate)}{String(leave.endDate).slice(0, 10) !== String(leave.startDate).slice(0, 10) ? ` to ${formatDate(leave.endDate)}` : ""}{Number(leave.startDayFraction) < 1 || Number(leave.endDayFraction) < 1 ? " · half day" : ""} · filed {formatDate(String(leave.createdAt || "").slice(0, 10))}</p>
+                      {leave.reason && <p className="truncate text-sm text-slate-500">{leave.reason}</p>}
+                    </div>
+                    <div className="flex gap-2">
+                      <button type="button" onClick={() => updateStatus(leave, "approved")} className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-teal-700"><Check className="h-4 w-4" />Approve</button>
+                      <button type="button" onClick={() => updateStatus(leave, "rejected")} className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"><X className="h-4 w-4" />Reject</button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
             <div className="min-w-0 space-y-4">

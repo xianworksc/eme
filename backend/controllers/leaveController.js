@@ -2,6 +2,7 @@ import { Op } from "sequelize";
 import User from "../models/User.js";
 import LeaveRecord from "../models/LeaveRecord.js";
 import CompensatoryCredit from "../models/CompensatoryCredit.js";
+import StaffNotification from "../models/StaffNotification.js";
 import { getOfficialTimeConfig, resolveUserOfficialTime } from "../utils/officialTimeService.js";
 import {
   SERVICE_CREDIT_LEAVE_TYPES,
@@ -19,8 +20,11 @@ import {
   WELLNESS_FILING_LEAD_DAYS,
   WELLNESS_MAX_CONSECUTIVE_DAYS,
   buildWellnessSummary,
+  earliestWellnessStart,
   isLateWellnessFiling,
-  validateWellnessRequest
+  validateWellnessApplication,
+  validateWellnessRequest,
+  wellnessDaysOf
 } from "../utils/wellnessLeave.js";
 
 // "cto" = compensatory time-off, paid from the employee's COC balance.
@@ -164,8 +168,32 @@ const serializeLeave = (record) => ({
   startDayFraction: Number(record.startDayFraction ?? 1),
   endDayFraction: Number(record.endDayFraction ?? 1),
   reason: record.reason || "",
+  // Applied for by the employee in their portal (not recorded by HR).
+  selfFiled: Boolean(record.recordedBy) && Number(record.recordedBy) === Number(record.userId),
   createdAt: record.createdAt
 });
+
+const LEAVE_NAMES = { annual: "Vacation leave", sick: "Sick leave", emergency: "Emergency leave", maternity: "Maternity leave", paternity: "Paternity leave", cto: "CTO", wellness: "Wellness leave", other: "Leave" };
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const shortDate = (value) => {
+  const [year, month, day] = String(value).slice(0, 10).split("-").map(Number);
+  return `${MONTH_NAMES[month - 1]} ${day}, ${year}`;
+};
+const dateRangeText = (start, end) => (String(start).slice(0, 10) === String(end).slice(0, 10) ? shortDate(start) : `${shortDate(start)} – ${shortDate(end)}`);
+
+/** Tells the employee that HR approved or rejected a leave they applied for. */
+const notifyLeaveDecision = async (record) => {
+  if (!["approved", "rejected"].includes(record.status)) return;
+  const name = LEAVE_NAMES[record.leaveType] || "Leave";
+  const deduplicationKey = `leave-decision:${record.id}:${record.status}:${Date.now()}`;
+  await StaffNotification.create({
+    userId: record.userId,
+    type: "leave_decision",
+    title: `${name} ${record.status}`,
+    message: `Your ${name.toLowerCase()} for ${dateRangeText(record.startDate, record.endDate)} was ${record.status} by HR.`,
+    deduplicationKey
+  });
+};
 
 export const listLeaveRecords = async (req, res) => {
   try {
@@ -321,6 +349,7 @@ export const updateLeaveRecord = async (req, res) => {
     }
 
     const { status, leaveType, startDate, endDate } = req.body || {};
+    const previousStatus = record.status;
     const nextStatus = status ?? record.status;
     const nextType = leaveType ?? record.leaveType;
     const nextStartDate = startDate ?? record.startDate;
@@ -366,6 +395,9 @@ export const updateLeaveRecord = async (req, res) => {
       endDayFraction: nextEndFraction,
       reason: req.body?.reason === undefined ? record.reason : String(req.body.reason || "").trim() || null
     });
+    if (previousStatus !== nextStatus && Number(record.recordedBy) === Number(record.userId)) {
+      await notifyLeaveDecision(record).catch(() => {});
+    }
     return res.json({ message: "Leave record updated.", leave: serializeLeave(record) });
   } catch (error) {
     return res.status(500).json({ message: error.message || "Failed to update leave record." });
@@ -410,6 +442,89 @@ export const getWellnessBalance = async (req, res) => {
   }
 };
 
+const scheduleOf = async (employee) => resolveUserOfficialTime(employee, await getOfficialTimeConfig()).schedule;
+
+/**
+ * POST /api/leaves/me/wellness — the signed-in employee applies for wellness
+ * leave in their portal. It is saved as pending for HR to approve. Applied
+ * for at least 5 days before it starts, at most 3 days per application,
+ * within the 5 days a year (CSC MC No. 01, s. 2026). With `dryRun: true`
+ * nothing is saved; the answer says whether the dates are allowed.
+ */
+export const applyMyWellnessLeave = async (req, res) => {
+  try {
+    const employee = await User.findByPk(req.user?.id, { attributes: EMPLOYEE_ATTRIBUTES });
+    if (!employee) return res.status(401).json({ message: "Unauthorized request." });
+    const startDate = String(req.body?.startDate || "");
+    const endDate = String(req.body?.endDate || startDate);
+    if (!isValidDateOnly(startDate) || !isValidDateOnly(endDate) || endDate < startDate) {
+      return res.status(400).json({ message: "Choose a valid start and end date." });
+    }
+    const fraction = (value) => (Number(value) === 0.5 ? 0.5 : 1);
+    const leave = {
+      startDate,
+      endDate,
+      startDayFraction: fraction(req.body?.startDayFraction),
+      endDayFraction: fraction(req.body?.endDayFraction),
+      status: "pending"
+    };
+    const today = todayInManila();
+    const schedule = await scheduleOf(employee);
+    const applicationProblems = validateWellnessApplication({ leave, filedOn: today, schedule });
+    let yearlyProblem = await checkWellness({ employee, leave });
+    // The 3-days-per-application message already says it; skip the repeat.
+    if (applicationProblems.some((problem) => problem.includes("days at a time"))) {
+      yearlyProblem = yearlyProblem.replace(/Wellness leave can be taken for at most \d+ consecutive days at a time\.\s*/, "").trim();
+    }
+    const unique = [...applicationProblems, ...(yearlyProblem ? [yearlyProblem] : [])];
+    const { days } = wellnessDaysOf(leave, schedule);
+    const earliestStart = earliestWellnessStart(today);
+    if (req.body?.dryRun) {
+      return res.json({ ok: unique.length === 0, message: unique.join(" "), days, earliestStart });
+    }
+    if (unique.length) return res.status(400).json({ message: unique.join(" "), days, earliestStart });
+
+    const record = await LeaveRecord.create({
+      userId: employee.id,
+      campus: employee.campus || "",
+      leaveType: "wellness",
+      startDate,
+      endDate,
+      status: "pending",
+      payType: "with_pay",
+      startDayFraction: leave.startDayFraction,
+      endDayFraction: leave.endDayFraction,
+      // Confidential: only the employee and HR see it.
+      reason: String(req.body?.reason || "").trim().slice(0, 500) || null,
+      recordedBy: employee.id
+    });
+    record.employee = employee;
+    return res.status(201).json({
+      message: `Wellness leave applied for: ${days} day${days === 1 ? "" : "s"}, ${dateRangeText(startDate, endDate)}. HR will review it.`,
+      leave: serializeLeave(record)
+    });
+  } catch (error) {
+    return res.status(500).json({ message: error.message || "Failed to apply for wellness leave." });
+  }
+};
+
+/** DELETE /api/leaves/me/:id — the employee withdraws a pending leave they applied for. */
+export const cancelMyLeave = async (req, res) => {
+  try {
+    const record = await LeaveRecord.findByPk(Number(req.params.id));
+    if (!record || Number(record.userId) !== Number(req.user?.id)) {
+      return res.status(404).json({ message: "Leave not found." });
+    }
+    if (record.status !== "pending" || Number(record.recordedBy) !== Number(record.userId)) {
+      return res.status(400).json({ message: "Only a pending leave you applied for can be withdrawn. Ask HR to change other leave." });
+    }
+    await record.destroy();
+    return res.json({ message: "Leave application withdrawn." });
+  } catch (error) {
+    return res.status(500).json({ message: error.message || "Failed to withdraw the leave." });
+  }
+};
+
 /** GET /api/leaves/me?year= — the signed-in employee's own leave records and wellness leave. */
 export const getMyLeaves = async (req, res) => {
   try {
@@ -430,7 +545,7 @@ export const getMyLeaves = async (req, res) => {
       year,
       asOf: todayInManila(),
       employee: { id: employee.id, name: employee.CompleteName, category: employee.employeeCategory || "regular" },
-      rules: WELLNESS_RULES,
+      rules: { ...WELLNESS_RULES, earliestStart: earliestWellnessStart(todayInManila()) },
       wellness: await wellnessFor(employee, year),
       // Wellness leave reasons are confidential; the employee sees their own.
       leaves: records.map((record) => {

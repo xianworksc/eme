@@ -7,6 +7,7 @@ import SidebarNav from "../components/SidebarNav";
 import { ROLE_LABELS } from "../components/sidebarNavigation";
 import { clearAuthSession, getAuthToken, getAuthUserFromToken } from "../utils/authSession";
 import { getNetworkBasedSkeletonDelay } from "../utils/networkSkeleton";
+import { fetchMyServiceCredits, formatDate, formatHours } from "../utils/serviceCredits";
 
 export default function StaffDashboard() {
   const navigate = useNavigate();
@@ -29,6 +30,8 @@ export default function StaffDashboard() {
   const [attendanceSummaryError, setAttendanceSummaryError] = useState("");
   const [notificationError, setNotificationError] = useState("");
   const [attendanceRefreshKey, setAttendanceRefreshKey] = useState(0);
+  // Own compensatory overtime credits (COC); shown to covered employees only.
+  const [serviceCredits, setServiceCredits] = useState(null);
   const [attendanceMonth, setAttendanceMonth] = useState(() => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -53,6 +56,14 @@ export default function StaffDashboard() {
   const authUser = getAuthUserFromToken();
   const email = authUser?.email || "staff@minsu.edu.ph";
   const role = String(authUser?.role || "staff").toLowerCase();
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchMyServiceCredits(import.meta.env.VITE_API_URL)
+      .then((data) => { if (!cancelled) setServiceCredits(data); })
+      .catch(() => { if (!cancelled) setServiceCredits(null); });
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     localStorage.setItem("theme", isDarkMode ? "dark" : "light");
@@ -537,6 +548,36 @@ export default function StaffDashboard() {
                     </p>
                   </div>
                 </div>
+              </section>
+            )}
+
+            {serviceCredits?.employee?.covered && (
+              <section className={`rounded-[1.35rem] border p-4 md:p-5 ${isDarkMode ? "border-slate-700 bg-slate-900/50" : "border-slate-200 bg-white"}`} aria-labelledby="my-service-credits">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0 flex-1">
+                    <h2 id="my-service-credits" className={`text-sm font-semibold ${strongClass}`}>My service credits (COC)</h2>
+                    <p className={`mt-1 text-sm ${mutedClass}`}>Compensatory overtime credits you can use as compensatory time-off (CTO) with full pay. Ask HR to schedule a CTO.</p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className={`text-2xl font-bold tabular-nums ${strongClass}`}>{formatHours(serviceCredits.summary.balance)}</p>
+                    <p className={`text-xs ${mutedClass}`}>about {serviceCredits.summary.balanceDays} day{serviceCredits.summary.balanceDays === 1 ? "" : "s"} of CTO</p>
+                  </div>
+                </div>
+                {serviceCredits.summary.expiringThisYear > 0 && (
+                  <p className={`mt-2 text-sm ${isDarkMode ? "text-amber-300" : "text-amber-700"}`}>
+                    {formatHours(serviceCredits.summary.expiringThisYear)} will lapse on {formatDate(`${serviceCredits.asOf.slice(0, 4)}-12-31`)} if not used.
+                  </p>
+                )}
+                {serviceCredits.lots.length > 0 && (
+                  <ul className={`mt-3 divide-y text-sm ${isDarkMode ? "divide-slate-700" : "divide-slate-200"}`}>
+                    {[...serviceCredits.lots].reverse().slice(0, 4).map((lot) => (
+                      <li key={lot.id} className="flex justify-between gap-3 py-1.5">
+                        <span className={mutedClass}>{formatDate(lot.workDate)} · {lot.authority}</span>
+                        <span className={`tabular-nums ${strongClass}`}>+{formatHours(lot.granted)}{lot.lapsed ? " (lapsed)" : ""}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </section>
             )}
 

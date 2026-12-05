@@ -22,6 +22,7 @@ const AccountingManagement = lazy(() => import("./pages/AccountingManagement"));
 const BatchPayroll = lazy(() => import("./pages/BatchPayroll"));
 const MyPayslips = lazy(() => import("./pages/MyPayslips"));
 const LoanDeductions = lazy(() => import("./pages/LoanDeductions"));
+const ServiceCredits = lazy(() => import("./pages/ServiceCredits"));
 const prefersDark = () => (localStorage.getItem("theme") || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
 
 export default function App() {
@@ -140,6 +141,16 @@ export default function App() {
           element={(
             <ProtectedRoute allowedRoles={["admin"]}>
               <Settings section="loanTypes" />
+            </ProtectedRoute>
+          )}
+        />
+        <Route
+          path="/service-credits"
+          element={(
+            <ProtectedRoute allowedRoles={["admin", "hr"]}>
+              <Suspense fallback={<PageSkeleton dark={prefersDark()} type="dashboard" />}>
+                <ServiceCredits />
+              </Suspense>
             </ProtectedRoute>
           )}
         />

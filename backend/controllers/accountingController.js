@@ -9,7 +9,7 @@ import { calculatePayrollLeaveDays } from "../utils/payrollLeaveRules.js";
 import { evaluateAttendanceRecord, isWorkDay, officialTimePayload, requiredMinutesPerDay } from "../utils/officialTime.js";
 import { getOfficialTimeConfig, resolveUserOfficialTime } from "../utils/officialTimeService.js";
 import { lookupMonthlySalary } from "../utils/salarySchedule.js";
-import { computeGovernmentDeductions, normalizeDeductionOptions, payPeriodMonthFraction } from "../utils/governmentDeductions.js";
+import { computeGovernmentDeductions, normalizeDeductionOptions, payPeriodMonthFraction, scaleDeductionBreakdown } from "../utils/governmentDeductions.js";
 import { getDeductionSettings } from "../utils/deductionSettingsService.js";
 import {
   SALARY_GRADE_CATEGORIES,
@@ -357,6 +357,12 @@ const computeSalaryBreakdown = (payload, fallback = {}, deductionSettings = null
   const allowance = Math.max(0, parseNumber(payload?.allowance ?? fallback.allowance) || 0);
   const overtimeHours = Math.max(0, parseNumber(payload?.overtimeHours ?? fallback.overtimeHours) || 0);
   const overtimeRate = Math.max(0, parseNumber(payload?.overtimeRate ?? fallback.overtimeRate) || 0);
+  // Semi-monthly payslips (1–15, 16–end) pay half of the monthly basic for
+  // regular/COS staff; JO pay is already per day worked in the period.
+  const payFrequency = String(payload?.payFrequency ?? fallback.payFrequency ?? "monthly").trim().toLowerCase() === "semi_monthly"
+    ? "semi_monthly"
+    : "monthly";
+  const periodShare = payFrequency === "semi_monthly" ? 0.5 : 1;
   const autoGovernmentDeductions = payload?.autoGovernmentDeductions !== undefined
     ? Boolean(payload.autoGovernmentDeductions)
     : fallback.autoGovernmentDeductions !== undefined
@@ -386,7 +392,7 @@ const computeSalaryBreakdown = (payload, fallback = {}, deductionSettings = null
     const unpaidLeaveDeduction = payrollLeaveApplied
       ? (salaryGradeAmount / 22) * dayEquivalent * (unpaidLeaveDays + inferredAbsentDays)
       : 0;
-    basicSalary = Number(Math.max(0, salaryGradeAmount - unpaidLeaveDeduction).toFixed(2));
+    basicSalary = Number(Math.max(0, salaryGradeAmount * periodShare - unpaidLeaveDeduction).toFixed(2));
   }
 
   if (employeeCategory === "cos") {
@@ -401,7 +407,7 @@ const computeSalaryBreakdown = (payload, fallback = {}, deductionSettings = null
     const payableDays = payrollLeaveApplied
       ? Math.max(0, workingDays - unpaidLeaveDays - inferredAbsentDays - holidayDays)
       : Math.max(0, workingDays - absentDays - holidayDays);
-    basicSalary = Number(((salaryGradeAmount / workingDays) * payableDays).toFixed(2));
+    basicSalary = Number((((salaryGradeAmount * periodShare) / workingDays) * payableDays).toFixed(2));
   }
 
   if (employeeCategory === "job_order") {
@@ -426,22 +432,31 @@ const computeSalaryBreakdown = (payload, fallback = {}, deductionSettings = null
 
   if (autoGovernmentDeductions) {
     const monthlyRate = employeeCategory === "job_order" ? dailyRate * 22 : salaryGradeAmount;
+    // Semi-monthly regular: contributions and graduated withholding tax are
+    // computed on the month (this half's pay plus a full other half) and
+    // split evenly, so the two halves of a month remit exactly one month.
+    // Semi-monthly COS: EWT/percentage tax apply to the half's actual pay;
+    // monthly voluntary contributions are halved via periodFraction.
+    const splitMonth = periodShare < 1 && employeeCategory === "regular";
     deductionBreakdown = computeGovernmentDeductions({
       employeeCategory,
       monthlyRate,
-      basicEarned: basicSalary,
-      allowance,
+      basicEarned: splitMonth ? basicSalary + salaryGradeAmount * (1 - periodShare) : basicSalary,
+      allowance: splitMonth ? allowance / periodShare : allowance,
       options: deductionOptions,
       // Regular and COS pay is a monthly amount; JO pay covers only the
       // days in the pay period, so monthly contributions are prorated.
       settings: deductionSettings,
-      periodFraction: employeeCategory === "job_order" && (deductionSettings?.prorateJobOrder ?? true)
+      periodFraction: employeeCategory === "cos" && periodShare < 1
+        ? periodShare
+        : employeeCategory === "job_order" && (deductionSettings?.prorateJobOrder ?? true)
         ? payPeriodMonthFraction(
           payload?.payPeriodStart ?? fallback.payPeriodStart,
           payload?.payPeriodEnd ?? fallback.payPeriodEnd
         )
         : 1
     });
+    if (splitMonth) deductionBreakdown = scaleDeductionBreakdown(deductionBreakdown, periodShare);
     gsisDeduction = deductionBreakdown.gsis.employee;
     sssDeduction = deductionBreakdown.sss.employee;
     philhealthDeduction = deductionBreakdown.philhealth.employee;
@@ -456,6 +471,7 @@ const computeSalaryBreakdown = (payload, fallback = {}, deductionSettings = null
   return {
     computation: {
       employeeCategory,
+      payFrequency,
       salaryGrade: salaryGrade || null,
       salaryGradeAmount: Number(salaryGradeAmount.toFixed(2)),
       workingDays,
@@ -467,7 +483,7 @@ const computeSalaryBreakdown = (payload, fallback = {}, deductionSettings = null
       pendingLeaveDays: Number(pendingLeaveDays.toFixed(2)),
       unresolvedAttendanceDays: Number(unresolvedAttendanceDays.toFixed(2)),
       inferredAbsentDays: Number(inferredAbsentDays.toFixed(2)),
-      absenceDeduction: Number((employeeCategory === "regular" && payrollLeaveApplied ? (salaryGradeAmount / 22) * dayEquivalent * (unpaidLeaveDays + inferredAbsentDays) : employeeCategory === "cos" && payrollLeaveApplied ? (salaryGradeAmount / Math.max(workingDays, 1)) * (unpaidLeaveDays + inferredAbsentDays) : employeeCategory === "job_order" && payrollLeaveApplied ? dailyRate * dayEquivalent * (unpaidLeaveDays + inferredAbsentDays) : 0).toFixed(2)),
+      absenceDeduction: Number((employeeCategory === "regular" && payrollLeaveApplied ? (salaryGradeAmount / 22) * dayEquivalent * (unpaidLeaveDays + inferredAbsentDays) : employeeCategory === "cos" && payrollLeaveApplied ? ((salaryGradeAmount * periodShare) / Math.max(workingDays, 1)) * (unpaidLeaveDays + inferredAbsentDays) : employeeCategory === "job_order" && payrollLeaveApplied ? dailyRate * dayEquivalent * (unpaidLeaveDays + inferredAbsentDays) : 0).toFixed(2)),
       dayEquivalent,
       dailyRate: Number(dailyRate.toFixed(2)),
     autoGovernmentDeductions,
@@ -911,6 +927,7 @@ const resolvePayslipDefaults = async (employeeBiometricId, payPeriodStart) => {
   if (latest) {
     return {
       source: "last_payslip",
+      payFrequency: latest.payFrequency || "monthly",
       employeeName: latest.employeeName,
       period: { start: latest.payPeriodStart, end: latest.payPeriodEnd },
       employeeCategory: latest.employeeCategory,
@@ -1266,6 +1283,7 @@ export const updateSalaryRecord = async (req, res) => {
 
     const result = computeSalaryBreakdown({ ...(req.body || {}), ...(payrollResolution?.payrollData || {}) }, {
       employeeCategory: record.employeeCategory,
+      payFrequency: record.payFrequency,
       salaryGrade: record.salaryGrade,
       salaryGradeAmount: record.salaryGradeAmount,
       workingDays: record.workingDays,
@@ -1301,6 +1319,7 @@ export const updateSalaryRecord = async (req, res) => {
     record.payPeriodStart = payPeriodStart;
     record.payPeriodEnd = payPeriodEnd;
     record.status = status;
+    record.payFrequency = computation.payFrequency;
     record.basicSalary = computation.basicSalary;
     record.allowance = computation.allowance;
     record.overtimeHours = computation.overtimeHours;
@@ -1346,4 +1365,17 @@ export const deleteSalaryRecord = async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+};
+
+// Shared with the semi-monthly batch payroll (payrollBatchController.js).
+export {
+  VALID_CAMPUSES,
+  VALID_EMPLOYEE_CATEGORIES,
+  normalizeCampusValue,
+  getRequesterScope,
+  resolvePayrollAttendance,
+  withAssignedSalary,
+  explainSalaryError,
+  computeSalaryBreakdown,
+  resolvePayslipDefaults
 };

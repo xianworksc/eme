@@ -154,6 +154,39 @@ const SalaryRecord = sequelize.define(
     processedBy: {
       type: DataTypes.INTEGER,
       allowNull: false
+    },
+    // "monthly" (one payslip per month) or "semi_monthly" (1–15, 16–end).
+    payFrequency: {
+      type: DataTypes.STRING,
+      allowNull: false,
+      defaultValue: "monthly"
+    },
+    // Employees only see a payslip in their account once it is released.
+    payslipStatus: {
+      type: DataTypes.STRING,
+      allowNull: false,
+      defaultValue: "draft"
+    },
+    releasedAt: {
+      type: DataTypes.DATE,
+      allowNull: true
+    },
+    releasedBy: {
+      type: DataTypes.INTEGER,
+      allowNull: true
+    },
+    // Employee account the payslip belongs to (set by batch payroll/release).
+    userId: {
+      type: DataTypes.INTEGER,
+      allowNull: true
+    },
+    batchId: {
+      type: DataTypes.STRING,
+      allowNull: true
+    },
+    remarks: {
+      type: DataTypes.TEXT,
+      allowNull: true
     }
   },
   {

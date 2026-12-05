@@ -1,0 +1,220 @@
+// Semi-monthly batch payroll helpers (pure; no database access).
+//
+// Pay periods are the 1st–15th and the 16th–last day of a month. Regular and
+// COS staff receive half of the monthly basic each period, government
+// contributions and tax are split evenly between the halves, and PERA is
+// ₱2,000 a month (₱1,000 per half) for regular employees only. Job order pay
+// is the daily rate × days worked in the half.
+
+export const PERA_MONTHLY = 2000;
+export const PERA_PER_HALF = PERA_MONTHLY / 2;
+
+const pad = (value) => String(value).padStart(2, "0");
+const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export const daysInMonth = (year, month) => new Date(Date.UTC(year, month, 0)).getUTCDate();
+
+export const semiMonthlyPeriod = (year, month, half) => {
+  const y = Number(year);
+  const m = Number(month);
+  const h = Number(half);
+  if (!Number.isInteger(y) || y < 2000 || y > 2100) return null;
+  if (!Number.isInteger(m) || m < 1 || m > 12) return null;
+  if (h !== 1 && h !== 2) return null;
+  const last = daysInMonth(y, m);
+  const start = `${y}-${pad(m)}-${h === 1 ? "01" : "16"}`;
+  const end = `${y}-${pad(m)}-${h === 1 ? "15" : pad(last)}`;
+  return { year: y, month: m, half: h, start, end, label: formatPeriodLabel(start, end) };
+};
+
+/**
+ * Accepts either { year, month, half } or { payPeriodStart, payPeriodEnd }
+ * and returns the matching semi-monthly period, or null when the dates are
+ * not exactly the 1st–15th or 16th–end of one month.
+ */
+export const parseSemiMonthlyPeriod = (input = {}) => {
+  if (input.year !== undefined && input.month !== undefined && input.half !== undefined) {
+    return semiMonthlyPeriod(input.year, input.month, input.half);
+  }
+  const start = String(input.payPeriodStart || "").trim().match(DATE_RE);
+  const end = String(input.payPeriodEnd || "").trim().match(DATE_RE);
+  if (!start || !end) return null;
+  const half = start[3] === "01" ? 1 : start[3] === "16" ? 2 : 0;
+  const period = semiMonthlyPeriod(start[1], Number(start[2]), half);
+  if (!period) return null;
+  return period.start === input.payPeriodStart.trim() && period.end === input.payPeriodEnd.trim() ? period : null;
+};
+
+export const currentSemiMonthlyPeriod = (date = new Date()) => {
+  const d = date instanceof Date ? date : new Date(date);
+  return semiMonthlyPeriod(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate() <= 15 ? 1 : 2);
+};
+
+export const formatPeriodLabel = (start, end) => {
+  const a = String(start || "").match(DATE_RE);
+  const b = String(end || "").match(DATE_RE);
+  if (!a || !b) return `${start || ""} – ${end || ""}`;
+  const month = MONTHS[Number(a[2]) - 1];
+  if (a[1] === b[1] && a[2] === b[2]) return `${month} ${Number(a[3])}–${Number(b[3])}, ${a[1]}`;
+  return `${month} ${Number(a[3])}, ${a[1]} – ${MONTHS[Number(b[2]) - 1]} ${Number(b[3])}, ${b[1]}`;
+};
+
+const money = (value) => Math.round((Number(value) || 0) * 100) / 100;
+
+/**
+ * Recurring amounts carried from the last payslip are monthly when that
+ * payslip was monthly; a semi-monthly payslip carries them as-is.
+ */
+export const toSemiMonthlyAmount = (value, sourceFrequency) => (
+  sourceFrequency === "semi_monthly" ? money(value) : money((Number(value) || 0) / 2)
+);
+
+/**
+ * The editable starting values for one employee's semi-monthly payslip.
+ * `defaults` is the result of resolvePayslipDefaults (last payslip or
+ * legacy profile) or null.
+ */
+export const buildSemiMonthlyInputs = ({ employeeCategory, defaults }) => {
+  const category = ["regular", "cos", "job_order"].includes(employeeCategory) ? employeeCategory : "regular";
+  const sameCategory = Boolean(defaults) && String(defaults.employeeCategory || "").toLowerCase() === category;
+  const sourceFrequency = defaults?.payFrequency || "monthly";
+  const carry = (key) => (defaults ? toSemiMonthlyAmount(defaults[key] || 0, sourceFrequency) : 0);
+
+  let allowance = carry("allowance");
+  let allowanceSource = defaults && allowance > 0 ? "last_payslip" : "none";
+  if (category === "regular" && !(allowance > 0) && !defaults) {
+    allowance = PERA_PER_HALF;
+    allowanceSource = "pera";
+  }
+  // PERA is not granted to COS/JO workers.
+  if (category !== "regular" && allowanceSource === "pera") {
+    allowance = 0;
+    allowanceSource = "none";
+  }
+
+  return {
+    employeeCategory: category,
+    salaryGrade: sameCategory ? defaults.salaryGrade || null : null,
+    salaryGradeAmount: sameCategory ? Number(defaults.salaryGradeAmount || 0) : 0,
+    dailyRate: sameCategory ? Number(defaults.dailyRate || 0) : 0,
+    allowance,
+    allowanceSource,
+    otherDeduction: carry("otherDeduction"),
+    taxDeduction: carry("taxDeduction"),
+    sssDeduction: carry("sssDeduction"),
+    gsisDeduction: carry("gsisDeduction"),
+    philhealthDeduction: carry("philhealthDeduction"),
+    pagibigDeduction: carry("pagibigDeduction"),
+    autoGovernmentDeductions: defaults ? defaults.autoGovernmentDeductions !== false : true,
+    deductionOptions: sameCategory ? defaults.deductionOptions : null
+  };
+};
+
+export const BATCH_EDITABLE_FIELDS = [
+  "allowance",
+  "overtimeHours",
+  "overtimeRate",
+  "otherDeduction",
+  "dailyRate",
+  "deductedDays",
+  "paidDays",
+  "autoGovernmentDeductions",
+  "taxDeduction",
+  "sssDeduction",
+  "gsisDeduction",
+  "philhealthDeduction",
+  "pagibigDeduction",
+  "remarks"
+];
+
+const MONEY_FIELDS = ["allowance", "overtimeRate", "otherDeduction", "dailyRate", "taxDeduction", "sssDeduction", "gsisDeduction", "philhealthDeduction", "pagibigDeduction"];
+
+/**
+ * Cleans the reviewer's edits for one row. Unknown keys are dropped,
+ * numbers must be finite and ≥ 0. Returns { overrides, errors }.
+ */
+export const sanitizeBatchOverrides = (raw) => {
+  const overrides = {};
+  const errors = [];
+  if (!raw || typeof raw !== "object") return { overrides, errors };
+  for (const key of BATCH_EDITABLE_FIELDS) {
+    if (raw[key] === undefined || raw[key] === null || raw[key] === "") continue;
+    if (key === "remarks") {
+      overrides.remarks = String(raw.remarks).trim().slice(0, 500);
+      continue;
+    }
+    if (key === "autoGovernmentDeductions") {
+      overrides.autoGovernmentDeductions = raw[key] === true || raw[key] === "true";
+      continue;
+    }
+    const value = Number(raw[key]);
+    if (!Number.isFinite(value) || value < 0) {
+      errors.push(`${key} must be a number of 0 or more.`);
+      continue;
+    }
+    if ((key === "deductedDays" || key === "paidDays") && value > 31) {
+      errors.push(`${key} cannot be more than 31.`);
+      continue;
+    }
+    if (key === "overtimeHours" && value > 300) {
+      errors.push("overtimeHours cannot be more than 300.");
+      continue;
+    }
+    overrides[key] = MONEY_FIELDS.includes(key) ? money(value) : Number(value.toFixed(2));
+  }
+  return { overrides, errors };
+};
+
+/**
+ * Applies sanitized overrides to a salary payload (inputs + attendance data
+ * from resolvePayrollAttendance) before computeSalaryBreakdown.
+ *  - deductedDays: total unpaid days (absences/LWOP) for regular/COS
+ *  - paidDays:     days paid for job order workers
+ */
+export const applyBatchOverrides = (payload, overrides = {}) => {
+  const next = { ...payload };
+  for (const key of MONEY_FIELDS) {
+    if (overrides[key] !== undefined) next[key] = overrides[key];
+  }
+  if (overrides.overtimeHours !== undefined) next.overtimeHours = overrides.overtimeHours;
+  if (overrides.autoGovernmentDeductions !== undefined) next.autoGovernmentDeductions = overrides.autoGovernmentDeductions;
+  if (overrides.deductedDays !== undefined && next.employeeCategory !== "job_order") {
+    next.payrollLeaveApplied = true;
+    next.unpaidLeaveDays = 0;
+    next.inferredAbsentDays = overrides.deductedDays;
+    next.absentDays = Math.ceil(overrides.deductedDays);
+  }
+  if (overrides.paidDays !== undefined && next.employeeCategory === "job_order") {
+    next.payrollLeaveApplied = true;
+    next.payablePresentDays = overrides.paidDays;
+  }
+  return next;
+};
+
+/**
+ * Review flags for one row, shown to the reviewer before anything is saved.
+ * level "block" rows cannot be created until fixed; "warn" rows can.
+ */
+export const batchRowFlags = ({ resolution, existingRecord, error, period, today, hasAccount, computation }) => {
+  const flags = [];
+  if (existingRecord) {
+    flags.push({ level: "block", code: "exists", message: `A payslip for this period already exists (${existingRecord.payslipStatus || "draft"}).` });
+  }
+  if (error) flags.push({ level: "block", code: "error", message: error });
+  if (computation && !error && Number(computation.grossSalary || 0) + Number(computation.overtimePay || 0) <= 0) {
+    flags.push({ level: "warn", code: "zero_pay", message: "No pay was computed for this period (no days paid). Left unselected; enter the days or leave it out." });
+  }
+  if (!hasAccount) flags.push({ level: "warn", code: "no_account", message: "No employee account is linked, so the payslip cannot be sent to anyone." });
+  const leave = resolution?.leavePayroll;
+  if (leave?.pendingLeaveDays > 0) {
+    flags.push({ level: "warn", code: "pending_leave", message: `${leave.pendingLeaveDays} pending leave day(s) in this period.` });
+  }
+  if (leave?.unresolvedAttendanceDays > 0) {
+    flags.push({ level: "warn", code: "unresolved", message: `${leave.unresolvedAttendanceDays} workday(s) have no attendance upload or approved leave; they are not deducted unless you enter them.` });
+  }
+  if (period && today && period.end >= today) {
+    flags.push({ level: "warn", code: "open_period", message: "This pay period has not ended yet; later workdays may count as absent." });
+  }
+  return flags;
+};

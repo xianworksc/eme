@@ -9,6 +9,7 @@ import authRoutes from "./routes/authRoutes.js";
 import adminRoutes from "./routes/adminRoutes.js";
 import attendanceRoutes from "./routes/attendanceRoutes.js";
 import accountingRoutes from "./routes/accountingRoutes.js";
+import payrollRoutes from "./routes/payrollRoutes.js";
 import leaveRoutes from "./routes/leaveRoutes.js";
 import settingsRoutes from "./routes/settingsRoutes.js";
 import salaryGradeRoutes from "./routes/salaryGradeRoutes.js";
@@ -90,6 +91,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/attendance", attendanceRoutes);
 app.use("/api/accounting", accountingRoutes);
+app.use("/api/payroll", payrollRoutes);
 app.use("/api/leaves", leaveRoutes);
 app.use("/api/settings", settingsRoutes);
 app.use("/api/salary-grades", salaryGradeRoutes);
@@ -220,7 +222,14 @@ const ensureSalaryRecordColumns = async () => {
     {
       name: "employerContribution",
       definition: { type: DataTypes.DECIMAL(12, 2), allowNull: false, defaultValue: 0 }
-    }
+    },
+    { name: "payFrequency", definition: { type: DataTypes.STRING, allowNull: false, defaultValue: "monthly" } },
+    { name: "payslipStatus", definition: { type: DataTypes.STRING, allowNull: false, defaultValue: "draft" } },
+    { name: "releasedAt", definition: { type: DataTypes.DATE, allowNull: true } },
+    { name: "releasedBy", definition: { type: DataTypes.INTEGER, allowNull: true } },
+    { name: "userId", definition: { type: DataTypes.INTEGER, allowNull: true } },
+    { name: "batchId", definition: { type: DataTypes.STRING, allowNull: true } },
+    { name: "remarks", definition: { type: DataTypes.TEXT, allowNull: true } }
   ];
 
   for (const column of missingColumns) {

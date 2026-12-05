@@ -395,3 +395,37 @@ export const computeGovernmentDeductions = ({ employeeCategory, monthlyRate, bas
 
   return result;
 };
+
+/**
+ * Splits a full-month deduction breakdown into a share of the month, e.g.
+ * 0.5 for one half of a semi-monthly payroll. Employee and employer
+ * contributions and every tax component are scaled evenly; bases stay
+ * monthly for reference.
+ */
+export const scaleDeductionBreakdown = (breakdown, factor) => {
+  if (!breakdown) return breakdown;
+  const share = Number.isFinite(Number(factor)) ? Math.min(1, Math.max(0, Number(factor))) : 1;
+  const result = JSON.parse(JSON.stringify(breakdown));
+  for (const key of ["gsis", "sss", "philhealth", "pagibig"]) {
+    const row = result[key] || {};
+    for (const part of ["employee", "employer", "ec"]) {
+      if (row[part]) row[part] = money(row[part] * share);
+    }
+    result[key] = row;
+  }
+  const tax = result.tax || {};
+  for (const part of ["taxableIncome", "withholding", "ewt", "percentageTax"]) {
+    tax[part] = money((tax[part] || 0) * share);
+  }
+  tax.total = money(tax.withholding + tax.ewt + tax.percentageTax);
+  result.tax = tax;
+  result.nonTaxableAllowance = money((result.nonTaxableAllowance || 0) * share);
+  const contributions = result.gsis.employee + result.sss.employee + result.philhealth.employee + result.pagibig.employee;
+  result.employeeTotal = money(contributions + tax.total);
+  result.employerTotal = money(
+    result.gsis.employer + result.sss.employer + (result.sss.ec || 0) + result.philhealth.employer + result.pagibig.employer
+  );
+  result.periodFraction = Number(share.toFixed(4));
+  result.splitFromMonthly = true;
+  return result;
+};

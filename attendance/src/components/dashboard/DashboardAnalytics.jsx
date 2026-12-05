@@ -263,10 +263,13 @@ export default function DashboardAnalytics({ isDarkMode: dark = false }) {
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <select aria-label="Department" value={department} onChange={(event) => setDepartment(event.target.value)} className={selectClass}>
-          <option value="">{data?.scope?.office ? formatDepartmentLabel(data.scope.office) : "All departments"}</option>
-          {(data?.departments || []).length > 1 && data.departments.map((item) => <option key={item} value={item}>{formatDepartmentLabel(item)}</option>)}
-        </select>
+        <label className="inline-flex items-center gap-1.5">
+          <span className={`text-xs font-medium ${muted}`}>Department</span>
+          <select value={department} onChange={(event) => setDepartment(event.target.value)} className={selectClass}>
+            <option value="">{data?.scope?.office ? formatDepartmentLabel(data.scope.office) : "All departments"}</option>
+            {(data?.departments || []).length > 1 && data.departments.map((item) => <option key={item} value={item}>{formatDepartmentLabel(item)}</option>)}
+          </select>
+        </label>
         <Segmented dark={dark} ariaLabel="Period" value={days} onChange={setDays} options={PERIODS.map((value) => ({ value, label: `${value}D` }))} />
         <button
           type="button"

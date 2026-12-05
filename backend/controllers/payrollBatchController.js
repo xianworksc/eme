@@ -10,9 +10,9 @@ import { normalizeDeductionOptions } from "../utils/governmentDeductions.js";
 import {
   applyBatchOverrides,
   batchRowFlags,
-  buildSemiMonthlyInputs,
+  buildPayslipInputs,
   formatPeriodLabel,
-  parseSemiMonthlyPeriod,
+  parsePayPeriod,
   sanitizeBatchOverrides
 } from "../utils/payrollBatch.js";
 import {
@@ -81,21 +81,30 @@ const findEmployees = async ({ campus, category, biometricIds }) => {
   return users.filter((user) => String(user.employeeBiometricId || "").trim() && !user.isBanned);
 };
 
+// Payslips that overlap the period: the same period, or e.g. a half-month
+// payslip inside a month being paid as a whole (no one is paid twice).
 const findExistingRecords = async (period, biometricIds) => {
   if (!biometricIds.length) return new Map();
   const records = await SalaryRecord.findAll({
     where: {
       employeeBiometricId: { [Op.in]: biometricIds },
-      payPeriodStart: period.start,
-      payPeriodEnd: period.end
+      payPeriodStart: { [Op.lte]: period.end },
+      payPeriodEnd: { [Op.gte]: period.start }
     },
-    attributes: ["id", "employeeBiometricId", "payslipStatus", "netSalary"]
+    attributes: ["id", "employeeBiometricId", "payslipStatus", "netSalary", "payPeriodStart", "payPeriodEnd"],
+    order: [["payPeriodStart", "ASC"]]
   });
-  return new Map(records.map((record) => [String(record.employeeBiometricId), record]));
+  const byEmployee = new Map();
+  for (const record of records) {
+    const id = String(record.employeeBiometricId);
+    const exact = String(record.payPeriodStart).slice(0, 10) === period.start && String(record.payPeriodEnd).slice(0, 10) === period.end;
+    if (!byEmployee.has(id) || exact) byEmployee.set(id, record);
+  }
+  return byEmployee;
 };
 
 /**
- * Builds one review row: the suggested semi-monthly payslip for an employee,
+ * Builds one review row: the suggested payslip for an employee,
  * with the reviewer's overrides applied.
  */
 const buildBatchRow = async ({ employee, period, deductionSettings, pera, existingRecord, overrides = {} }) => {
@@ -107,10 +116,11 @@ const buildBatchRow = async ({ employee, period, deductionSettings, pera, existi
     payPeriodEnd: period.end
   });
   const rawCategory = String(employee.employeeCategory || defaults?.employeeCategory || "regular").toLowerCase();
-  const inputs = buildSemiMonthlyInputs({
+  const inputs = buildPayslipInputs({
     employeeCategory: VALID_EMPLOYEE_CATEGORIES.includes(rawCategory) ? rawCategory : "regular",
     defaults,
-    pera
+    pera,
+    frequency: period.frequency
   });
   const inputValues = inputs;
   const base = {
@@ -121,7 +131,7 @@ const buildBatchRow = async ({ employee, period, deductionSettings, pera, existi
     campus: normalizeCampusValue(employee.campus),
     payPeriodStart: period.start,
     payPeriodEnd: period.end,
-    payFrequency: "semi_monthly",
+    payFrequency: period.frequency,
     overtimeHours: 0,
     overtimeRate: 0,
     ...resolution.payrollData
@@ -205,7 +215,7 @@ const summarize = (rows) => {
   return totals;
 };
 
-const readPeriod = (body) => parseSemiMonthlyPeriod({
+const readPeriod = (body) => parsePayPeriod({
   year: body?.year,
   month: body?.month,
   half: body?.half,
@@ -217,13 +227,14 @@ const readPeriod = (body) => parseSemiMonthlyPeriod({
  * POST /api/payroll/batch/preview
  * { year, month, half } or { payPeriodStart, payPeriodEnd },
  * campus?, employeeCategory?, employeeBiometricIds?, overrides? { [biometricId]: {...} }
- * Returns the suggested semi-monthly payslips for review. Nothing is saved.
+ * half 0 = the whole month (default), 1 = 1st–15th, 2 = 16th–end.
+ * Returns the suggested payslips for review. Nothing is saved.
  */
 export const previewPayrollBatch = async (req, res) => {
   try {
     const period = readPeriod(req.body);
     if (!period) {
-      return res.status(400).json({ message: "Choose a semi-monthly pay period: the 1st–15th or the 16th–end of a month." });
+      return res.status(400).json({ message: "Choose a pay period: a whole month, the 1st–15th or the 16th–end of a month." });
     }
     const access = await resolveBatchScope(req, req.body?.campus);
     if (access.status) return res.status(access.status).json({ message: access.message });
@@ -278,7 +289,7 @@ export const createPayrollBatch = async (req, res) => {
   try {
     const period = readPeriod(req.body);
     if (!period) {
-      return res.status(400).json({ message: "Choose a semi-monthly pay period: the 1st–15th or the 16th–end of a month." });
+      return res.status(400).json({ message: "Choose a pay period: a whole month, the 1st–15th or the 16th–end of a month." });
     }
     const access = await resolveBatchScope(req, req.body?.campus);
     if (access.status) return res.status(access.status).json({ message: access.message });
@@ -310,7 +321,13 @@ export const createPayrollBatch = async (req, res) => {
         continue;
       }
       if (existing.get(id)) {
-        skipped.push({ employeeBiometricId: id, employeeName: employee.CompleteName, message: "A payslip for this period already exists." });
+        const found = existing.get(id);
+        const exact = String(found.payPeriodStart).slice(0, 10) === period.start && String(found.payPeriodEnd).slice(0, 10) === period.end;
+        skipped.push({
+          employeeBiometricId: id,
+          employeeName: employee.CompleteName,
+          message: exact ? "A payslip for this period already exists." : "A payslip already covers part of this period."
+        });
         continue;
       }
       const { overrides, errors } = sanitizeBatchOverrides(input?.overrides);
@@ -332,7 +349,7 @@ export const createPayrollBatch = async (req, res) => {
         campus: row.campus,
         payPeriodStart: period.start,
         payPeriodEnd: period.end,
-        payFrequency: "semi_monthly",
+        payFrequency: period.frequency,
         status: "pending",
         payslipStatus: "draft",
         userId: employee.id,
@@ -361,21 +378,23 @@ export const createPayrollBatch = async (req, res) => {
 
 /**
  * GET /api/payroll/batch/records?payPeriodStart&payPeriodEnd&campus&payslipStatus
- * Payslips saved for a semi-monthly period (drafts and released).
+ * Payslips saved for a pay period (drafts and released).
  */
 export const getPayrollBatchRecords = async (req, res) => {
   try {
     const period = readPeriod(req.query);
-    if (!period) return res.status(400).json({ message: "Choose a semi-monthly pay period." });
+    if (!period) return res.status(400).json({ message: "Choose a pay period." });
     const access = await resolveBatchScope(req, req.query.campus);
     if (access.status) return res.status(access.status).json({ message: access.message });
 
-    const where = { payPeriodStart: period.start, payPeriodEnd: period.end };
+    // Payslips inside the period: for a whole month that includes any
+    // half-month payslips prepared earlier, so they can still be released.
+    const where = { payPeriodStart: { [Op.gte]: period.start }, payPeriodEnd: { [Op.lte]: period.end } };
     if (access.campus) where.campus = access.campus;
     const status = String(req.query.payslipStatus || "").trim().toLowerCase();
     if (status === "draft" || status === "released") where.payslipStatus = status;
 
-    const records = await SalaryRecord.findAll({ where, order: [["employeeName", "ASC"], ["id", "ASC"]] });
+    const records = await SalaryRecord.findAll({ where, order: [["employeeName", "ASC"], ["payPeriodStart", "ASC"], ["id", "ASC"]] });
     // Positions for the printed payslip.
     const ids = [...new Set(records.map((record) => String(record.employeeBiometricId || "").trim()).filter(Boolean))];
     const people = ids.length

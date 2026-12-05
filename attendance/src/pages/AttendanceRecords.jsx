@@ -692,25 +692,31 @@ export default function AttendanceRecords() {
                   <h2 className={`text-[1.2rem] font-bold ${isDarkMode ? "text-white" : "text-slate-800"}`}>Employees</h2>
                 </div>
 
-                <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-                <select
-                  value={departmentFilter}
-                  onChange={(event) => setDepartmentFilter(event.target.value)}
-                  aria-label="Filter by department"
-                  className={`w-full rounded-xl border px-3 py-2.5 text-sm outline-none sm:w-48 ${isDarkMode ? "border-slate-700 bg-slate-800 text-white" : "border-slate-200 bg-white text-slate-700"}`}
-                >
-                  <option value="all">All departments</option>
-                  {departments.map((department) => <option key={department} value={department}>{department}</option>)}
-                </select>
-                <div className="relative w-full sm:w-64">
+                <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-end">
+                <label className="block w-full sm:w-48">
+                  <span className={`mb-1 block text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-600"}`}>Department</span>
+                  <select
+                    value={departmentFilter}
+                    onChange={(event) => setDepartmentFilter(event.target.value)}
+                    className={`w-full rounded-xl border px-3 py-2.5 text-sm outline-none ${isDarkMode ? "border-slate-700 bg-slate-800 text-white" : "border-slate-200 bg-white text-slate-700"}`}
+                  >
+                    <option value="all">All departments</option>
+                    {departments.map((department) => <option key={department} value={department}>{department}</option>)}
+                  </select>
+                </label>
+                <div className="w-full sm:w-64">
+                <label htmlFor="attendance-records-employee-search" className={`mb-1 block text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-600"}`}>Search employee</label>
+                <div className="relative">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input
+                    id="attendance-records-employee-search"
                     type="text"
                     value={employeeSearch}
                     onChange={(event) => setEmployeeSearch(event.target.value)}
                     placeholder="Search employee..."
                     className={`w-full rounded-xl border py-2.5 pl-9 pr-3 text-sm outline-none transition ${isDarkMode ? "border-slate-700 bg-slate-800 text-white placeholder:text-slate-500 focus:border-blue-500" : "border-slate-200 bg-slate-50 text-slate-700 placeholder:text-slate-400 focus:border-blue-300 focus:bg-white"}`}
                   />
+                </div>
                 </div>
                 </div>
               </div>
@@ -758,12 +764,12 @@ export default function AttendanceRecords() {
               <section className={`mt-6 rounded-3xl border p-4 shadow-sm md:p-6 ${isDarkMode ? "border-slate-700 bg-slate-900" : "border-slate-200 bg-white"}`}>
                 <div className="flex flex-col justify-between gap-4 rounded-2xl bg-gradient-to-r from-blue-950 to-blue-600 p-5 text-white sm:flex-row sm:items-center">
                   <div><h2 className="text-xl font-bold">{selectedEmployee.completeName || selectedEmployee.CompleteName || selectedEmployee.employeeName || selectedEmployee.name || "Employee"} Attendance</h2><p className="text-sm text-blue-100">Attendance Records • {selectedEmployee.department || organization.name}</p></div>
-                  <div className="flex gap-2"><select value={detailMonth} onChange={e=>{setDetailMonth(e.target.value);setDetailPage(1)}} className="rounded-lg bg-white px-3 py-2 text-slate-800">{monthOptions.map(m=><option key={m.value} value={m.value}>{m.label}</option>)}</select><select value={detailYear} onChange={e=>{setDetailYear(e.target.value);setDetailPage(1)}} className="rounded-lg bg-white px-3 py-2 text-slate-800">{yearOptions.map(y=><option key={y}>{y}</option>)}</select></div>
+                  <div className="flex gap-2"><label className="block"><span className="mb-1 block text-xs font-medium text-blue-100">Month</span><select value={detailMonth} onChange={e=>{setDetailMonth(e.target.value);setDetailPage(1)}} className="rounded-lg bg-white px-3 py-2 text-slate-800">{monthOptions.map(m=><option key={m.value} value={m.value}>{m.label}</option>)}</select></label><label className="block"><span className="mb-1 block text-xs font-medium text-blue-100">Year</span><select value={detailYear} onChange={e=>{setDetailYear(e.target.value);setDetailPage(1)}} className="rounded-lg bg-white px-3 py-2 text-slate-800">{yearOptions.map(y=><option key={y}>{y}</option>)}</select></label></div>
                 </div>
                 <div className="mt-3 grid grid-cols-2 gap-3 xl:grid-cols-4">{[["Total Records",detailRows.length],["Present",detailPresentCount],["Absent",detailAbsentCount],["On Leave",detailLeaveCount]].map(([label,count])=><div key={label} className={`rounded-xl border p-4 ${isDarkMode?"border-slate-700 bg-slate-800":"border-blue-100 bg-blue-50"}`}><p className="text-sm text-slate-500">{label}</p><p className={`text-2xl font-bold ${isDarkMode?"text-white":"text-slate-900"}`}>{count}</p></div>)}</div>
                 {selectedEmployeeInsight&&<div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-slate-800"><BrainCircuit className="mr-2 inline h-4 w-4"/>AI Attendance Insight: {selectedEmployeeInsight.severity} risk ({selectedEmployeeInsight.score||0}/100) — {selectedEmployeeInsight.reason}</div>}
                 {possibleTimeTheftCount>0&&<div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">Possible time-theft indicators on {possibleTimeTheftCount} records. These are review signals, not proof of misconduct.</div>}
-                <div className="mt-4 flex flex-col gap-2 sm:flex-row"><div className={`rounded-xl border px-3 py-2 text-sm ${isDarkMode?"border-slate-700 text-slate-300":"border-slate-200 text-slate-700"}`}>{selectedEmployee.department||"Unassigned"}</div><div className={`rounded-xl border px-3 py-2 text-sm ${isDarkMode?"border-emerald-500/30 text-emerald-200":"border-emerald-200 bg-emerald-50 text-emerald-800"}`} title="Official time used for late, undertime and absences">Official time: {describeOfficialTime(officialTime)}</div><input value={detailSearch} onChange={e=>{setDetailSearch(e.target.value);setDetailPage(1)}} placeholder="Search date or remarks..." className={`min-w-0 flex-1 rounded-xl border px-3 py-2 ${isDarkMode?"border-slate-700 bg-slate-800 text-white":"border-slate-200"}`}/><button onClick={()=>setDetailPage(1)} className="rounded-xl bg-blue-600 px-4 py-2 text-white">Filter</button><button onClick={()=>{setExportMonth(detailMonth);setExportYear(detailYear);setExportEmployeeId(String(selectedEmployee.id));setError("");setShowExportModal(true)}} className="rounded-xl border border-blue-300 px-4 py-2 text-blue-700">Export</button></div>
+                <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end"><div className={`rounded-xl border px-3 py-2 text-sm ${isDarkMode?"border-slate-700 text-slate-300":"border-slate-200 text-slate-700"}`}>{selectedEmployee.department||"Unassigned"}</div><div className={`rounded-xl border px-3 py-2 text-sm ${isDarkMode?"border-emerald-500/30 text-emerald-200":"border-emerald-200 bg-emerald-50 text-emerald-800"}`} title="Official time used for late, undertime and absences">Official time: {describeOfficialTime(officialTime)}</div><label className="block min-w-0 flex-1"><span className={`mb-1 block text-xs font-medium ${isDarkMode?"text-slate-300":"text-slate-600"}`}>Search records</span><input value={detailSearch} onChange={e=>{setDetailSearch(e.target.value);setDetailPage(1)}} placeholder="Search date or remarks..." className={`w-full rounded-xl border px-3 py-2 ${isDarkMode?"border-slate-700 bg-slate-800 text-white":"border-slate-200"}`}/></label><button onClick={()=>setDetailPage(1)} className="rounded-xl bg-blue-600 px-4 py-2 text-white">Filter</button><button onClick={()=>{setExportMonth(detailMonth);setExportYear(detailYear);setExportEmployeeId(String(selectedEmployee.id));setError("");setShowExportModal(true)}} className="rounded-xl border border-blue-300 px-4 py-2 text-blue-700">Export</button></div>
                 <div className={`mt-3 overflow-x-auto rounded-xl border ${isDarkMode?"border-slate-700":"border-blue-100"}`}><table className="w-full min-w-[820px] text-left text-sm"><thead className="bg-blue-900 text-xs uppercase text-white"><tr>{["Date","Time In","Time Out","Total Hours","Status","Remarks","Action"].map(x=><th key={x} className="px-3 py-3">{x}</th>)}</tr></thead><tbody>
                 {pagedDetailRows.map(row=><tr key={row.key} className={`border-t ${isDarkMode?"border-slate-700 text-slate-200":"border-slate-100 text-slate-700"}`}><td className="px-3 py-3">{row.date}</td><td className="px-3 py-3">{row.timeIn}</td><td className="px-3 py-3">{row.timeOut}</td><td className="px-3 py-3">{row.record?formatAttendanceHours(row.minutes):"—"}</td><td className="px-3 py-3"><span className="rounded-full bg-blue-100 px-2 py-1 text-xs font-semibold text-blue-800">{row.status}</span></td><td className="px-3 py-3">{row.remarks}</td><td className="px-3 py-3"><button disabled={!row.record&&!row.leave} onClick={()=>setViewingAttendanceDay(row)} className="rounded-lg bg-blue-50 px-3 py-1.5 text-blue-700 disabled:opacity-40"><Eye className="inline h-3.5 w-3.5"/> View</button></td></tr>)}
                 {!pagedDetailRows.length&&<tr><td colSpan="7" className="p-6 text-center text-slate-500">No records for this month.</td></tr>}</tbody></table><div className="flex items-center justify-between border-t p-3 text-sm"><span>Showing {detailRows.length?(detailPage-1)*detailPageSize+1:0}–{Math.min(detailPage*detailPageSize,detailRows.length)} of {detailRows.length} records</span><div className="flex gap-1"><button onClick={()=>setDetailPage(p=>Math.max(1,p-1))} disabled={detailPage===1}>‹</button>{Array.from({length:detailPageCount},(_,i)=>i+1).slice(0,5).map(p=><button key={p} onClick={()=>setDetailPage(p)} className={p===detailPage?"rounded bg-blue-600 px-2 text-white":"px-2"}>{p}</button>)}<button onClick={()=>setDetailPage(p=>Math.min(detailPageCount,p+1))} disabled={detailPage===detailPageCount}>›</button></div></div></div>

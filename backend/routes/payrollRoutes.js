@@ -17,7 +17,7 @@ const router = express.Router();
 router.get("/my-payslips", auth, getMyPayslips);
 router.get("/my-payslips/:id", auth, getMyPayslip);
 
-// Semi-monthly batch payroll: admin, HR (own office) and accounting.
+// Batch payroll (monthly or half-month periods): admin, HR (own office) and accounting.
 router.post("/batch/preview", auth, payrollPreparerOnly, previewPayrollBatch);
 router.post("/batch", auth, payrollPreparerOnly, createPayrollBatch);
 router.get("/batch/records", auth, payrollPreparerOnly, getPayrollBatchRecords);

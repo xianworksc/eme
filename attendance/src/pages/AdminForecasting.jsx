@@ -216,9 +216,9 @@ export default function AdminForecasting() {
             </div>
 
             <div className={`rounded-xl border p-4 ${isDarkMode ? "border-slate-700 bg-slate-700/20" : "border-slate-200 bg-slate-50"}`}>
-              <label className={`text-xs font-semibold uppercase ${isDarkMode ? "text-slate-300" : "text-slate-600"}`}>Offices</label>
+              <label htmlFor="admin-forecasting-offices" className={`text-xs font-semibold uppercase ${isDarkMode ? "text-slate-300" : "text-slate-600"}`}>Offices</label>
               <div className="mt-2 max-w-xs">
-                <select
+                <select id="admin-forecasting-offices"
                   value={selectedCampus}
                   onChange={(event) => setSelectedCampus(event.target.value)}
                   className={`w-full px-3 py-2 rounded-lg border text-sm ${

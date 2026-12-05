@@ -304,10 +304,10 @@ export default function Signup() {
 
               <form onSubmit={handleSubmit} className="space-y-5">
                 <div>
-                  <label className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Full Name</label>
+                  <label htmlFor="signup-full-name" className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Full Name</label>
                   <div className="relative">
                     <User className={`absolute left-3 top-3.5 w-5 h-5 pointer-events-none ${isDarkMode ? "text-slate-400" : "text-slate-500"}`} />
-                    <input
+                    <input id="signup-full-name"
                       type="text"
                       placeholder="Juan Dela Cruz"
                       value={completeName}
@@ -322,10 +322,10 @@ export default function Signup() {
                 </div>
 
                 <div>
-                  <label className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Email</label>
+                  <label htmlFor="signup-email" className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Email</label>
                   <div className="relative">
                     <Mail className={`absolute left-3 top-3.5 w-5 h-5 pointer-events-none ${isDarkMode ? "text-slate-400" : "text-slate-500"}`} />
-                    <input
+                    <input id="signup-email"
                       type="email"
                       placeholder="you@example.com"
                       value={email}
@@ -340,10 +340,10 @@ export default function Signup() {
                 </div>
 
                 <div>
-                  <label className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Office</label>
+                  <label htmlFor="signup-office" className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Office</label>
                   <div className="relative">
                     <GraduationCap className={`absolute left-3 top-3.5 w-5 h-5 pointer-events-none ${isDarkMode ? "text-slate-400" : "text-slate-500"}`} />
-                    <select
+                    <select id="signup-office"
                       value={office}
                       onChange={(e) => setOffice(e.target.value)}
                       className={`w-full pl-10 pr-10 py-3 border rounded-xl appearance-none focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all duration-200 ${
@@ -365,8 +365,8 @@ export default function Signup() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                   <div>
-                    <label className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Contact Number</label>
-                    <input
+                    <label htmlFor="signup-contact-number" className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Contact Number</label>
+                    <input id="signup-contact-number"
                       type="tel"
                       autoComplete="tel"
                       placeholder="09XX XXX XXXX"
@@ -381,8 +381,8 @@ export default function Signup() {
                   </div>
 
                   <div>
-                    <label className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Emergency Contact</label>
-                    <input
+                    <label htmlFor="signup-emergency-contact" className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Emergency Contact</label>
+                    <input id="signup-emergency-contact"
                       type="text"
                       placeholder="Name and phone number"
                       value={emergencyContact}
@@ -396,10 +396,10 @@ export default function Signup() {
                   </div>
 
                   <div>
-                    <label className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Biometric ID</label>
+                    <label htmlFor="signup-biometric-id" className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Biometric ID</label>
                     <div className="relative">
                       <Fingerprint className={`absolute left-3 top-3.5 h-5 w-5 ${isDarkMode ? "text-slate-400" : "text-slate-500"}`} />
-                      <input
+                      <input id="signup-biometric-id"
                       type="text"
                       autoComplete="off"
                       placeholder="Enter your biometric ID"
@@ -415,8 +415,8 @@ export default function Signup() {
                   </div>
 
                   <div>
-                    <label className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Position / Job Title</label>
-                    <input
+                    <label htmlFor="signup-position-job-title" className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Position / Job Title</label>
+                    <input id="signup-position-job-title"
                       type="text"
                       placeholder="e.g. Administrative Officer"
                       value={position}
@@ -430,8 +430,8 @@ export default function Signup() {
                   </div>
 
                   <div>
-                    <label className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Employee Category</label>
-                    <select
+                    <label htmlFor="signup-employee-category" className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Employee Category</label>
+                    <select id="signup-employee-category"
                       value={employeeCategory}
                       onChange={(event) => setEmployeeCategory(event.target.value)}
                       className={`w-full px-4 py-3 border rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all duration-200 ${
@@ -446,8 +446,8 @@ export default function Signup() {
                   </div>
 
                   <div>
-                    <label className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Shift Schedule</label>
-                    <input
+                    <label htmlFor="signup-shift-schedule" className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Shift Schedule</label>
+                    <input id="signup-shift-schedule"
                       type="text"
                       placeholder="e.g. 8:00 AM - 5:00 PM"
                       value={shiftSchedule}
@@ -462,10 +462,10 @@ export default function Signup() {
                 </div>
 
                 <div>
-                  <label className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Password</label>
+                  <label htmlFor="signup-password" className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Password</label>
                   <div className="relative">
                     <Lock className={`absolute left-3 top-3.5 w-5 h-5 pointer-events-none ${isDarkMode ? "text-slate-400" : "text-slate-500"}`} />
-                    <input
+                    <input id="signup-password"
                       type={showPassword ? "text" : "password"}
                       placeholder="••••••••"
                       value={password}
@@ -487,10 +487,10 @@ export default function Signup() {
                 </div>
 
                 <div>
-                  <label className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Confirm Password</label>
+                  <label htmlFor="signup-confirm-password" className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Confirm Password</label>
                   <div className="relative">
                     <Lock className={`absolute left-3 top-3.5 w-5 h-5 pointer-events-none ${isDarkMode ? "text-slate-400" : "text-slate-500"}`} />
-                    <input
+                    <input id="signup-confirm-password"
                       type={showConfirmPassword ? "text" : "password"}
                       placeholder="••••••••"
                       value={confirmPassword}

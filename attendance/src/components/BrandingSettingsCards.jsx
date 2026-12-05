@@ -355,7 +355,7 @@ export function PayslipSettingsCard({ dark }) {
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <label>
                 <span className={styles.label}>Name</span>
-                <input className={styles.input} value={form.certifiedByName || ""} onChange={update("certifiedByName")} placeholder="e.g. DAFFODYL D. FAMENIA" maxLength={120} />
+                <input className={styles.input} value={form.certifiedByName || ""} onChange={update("certifiedByName")} placeholder="e.g. CHRISTIAN I. CABRERA" maxLength={120} />
               </label>
               <label>
                 <span className={styles.label}>Position</span>
@@ -400,7 +400,7 @@ export function PayslipSettingsCard({ dark }) {
                 aria-invalid={!peraValid}
               />
               <span className={`mt-1 block text-xs ${styles.muted}`}>
-                Paid half each pay period{peraValid ? ` (₱${(peraAmount / 2).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} per half)` : ""}. Set to 0 to stop paying PERA.
+                Paid in full on the monthly payslip{peraValid ? ` (₱${(peraAmount / 2).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} per half when paying semi-monthly)` : ""}. Set to 0 to stop paying PERA.
               </span>
             </label>
             <div>

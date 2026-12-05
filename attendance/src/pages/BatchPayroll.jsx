@@ -28,8 +28,10 @@ import {
   discardPayslipDrafts,
   fetchPayrollBatchRecords,
   formatMoney,
+  formatPeriod,
   previewPayrollBatch,
   releasePayslips,
+  payPeriod,
   semiMonthlyPeriod
 } from "../utils/payroll";
 
@@ -51,7 +53,7 @@ const MANUAL_DEDUCTIONS = [
 const governmentTotal = (c) => Number(c?.gsisDeduction || 0) + Number(c?.sssDeduction || 0) + Number(c?.philhealthDeduction || 0) + Number(c?.pagibigDeduction || 0);
 
 /**
- * Semi-monthly batch payroll: load every employee for a pay period, review
+ * Batch payroll (monthly by default, or a half month): load every employee for a pay period, review
  * and adjust each suggested payslip, save the batch as drafts, then release
  * the payslips to the employees' accounts.
  */
@@ -87,13 +89,13 @@ export default function BatchPayroll() {
   const [viewCompanion, setViewCompanion] = useState(null);
   const { pera: peraSetting } = usePayslipSettings();
   const peraGroups = { regular: "regular", cos: "COS", job_order: "job order" };
-  const peraHint = Number(peraSetting.monthlyAmount) > 0 && peraSetting.categories.length
-    ? `PERA is ${formatMoney(peraSetting.monthlyAmount / 2)} per half for ${peraSetting.categories.map((id) => peraGroups[id] || id).join(", ")} staff (set by the admin in Settings).`
-    : "No PERA is paid (set by the admin in Settings).";
   const timers = useRef({});
   const requestSeq = useRef({});
 
-  const period = useMemo(() => semiMonthlyPeriod(periodInput.year, periodInput.month, periodInput.half), [periodInput]);
+  const period = useMemo(() => payPeriod(periodInput.year, periodInput.month, periodInput.half), [periodInput]);
+  const peraHint = Number(peraSetting.monthlyAmount) > 0 && peraSetting.categories.length
+    ? `PERA is ${formatMoney(period.monthly ? peraSetting.monthlyAmount : peraSetting.monthlyAmount / 2)} ${period.monthly ? "a month" : "per half"} for ${peraSetting.categories.map((id) => peraGroups[id] || id).join(", ")} staff (set by the admin in Settings).`
+    : "No PERA is paid (set by the admin in Settings).";
   const campusParam = lockedOffice || (office === "all" ? "" : office);
 
   useEffect(() => {
@@ -489,7 +491,7 @@ export default function BatchPayroll() {
           {c.netSalary !== undefined ? (
             <table className={`w-full ${strong}`}>
               <tbody>
-                <tr><td className="py-0.5">{isJo ? `Basic (${formatMoney(c.dailyRate)} × days)` : `Basic (½ of ${formatMoney(c.salaryGradeAmount)})`}</td><td className="text-right tabular-nums">{formatMoney(c.basicSalary)}</td></tr>
+                <tr><td className="py-0.5">{isJo ? `Basic (${formatMoney(c.dailyRate)} × days)` : period.monthly ? `Basic (monthly ${formatMoney(c.salaryGradeAmount)})` : `Basic (½ of ${formatMoney(c.salaryGradeAmount)})`}</td><td className="text-right tabular-nums">{formatMoney(c.basicSalary)}</td></tr>
                 {Number(c.pera) > 0 && <tr><td className="py-0.5">PERA</td><td className="text-right tabular-nums">{formatMoney(c.pera)}</td></tr>}
                 {Number(c.allowance) > 0 && <tr><td className="py-0.5">Other allowances</td><td className="text-right tabular-nums">{formatMoney(c.allowance)}</td></tr>}
                 {Number(c.overtimePay) > 0 && <tr><td className="py-0.5">Overtime</td><td className="text-right tabular-nums">{formatMoney(c.overtimePay)}</td></tr>}
@@ -541,7 +543,7 @@ export default function BatchPayroll() {
     <AppShell
       isDarkMode={isDarkMode}
       onToggleDarkMode={() => setIsDarkMode((prev) => !prev)}
-      title="Semi-Monthly Payroll"
+      title="Payroll"
       subtitle="Prepare payslips for everyone at once, review and adjust them, then release them to employees."
       icon={Layers}
       overlay={renderModal()}
@@ -574,8 +576,8 @@ export default function BatchPayroll() {
             <fieldset className="space-y-1">
               <legend className={`block text-xs font-medium ${muted}`}>Pay period</legend>
               <div className={`inline-flex overflow-hidden rounded-lg border ${isDarkMode ? "border-slate-600" : "border-slate-300"}`}>
-                {[1, 2].map((half) => {
-                  const option = semiMonthlyPeriod(periodInput.year, periodInput.month, half);
+                {[0, 1, 2].map((half) => {
+                  const option = payPeriod(periodInput.year, periodInput.month, half);
                   const active = periodInput.half === half;
                   return (
                     <button
@@ -585,7 +587,7 @@ export default function BatchPayroll() {
                       onClick={() => setPeriodInput((current) => ({ ...current, half }))}
                       className={`px-3 py-2 text-sm font-medium transition-colors ${active ? "bg-emerald-600 text-white" : isDarkMode ? "text-slate-200 hover:bg-slate-700" : "text-slate-700 hover:bg-slate-100"}`}
                     >
-                      {half === 1 ? "1st half" : "2nd half"} · {Number(option.start.slice(8))}–{Number(option.end.slice(8))}
+                      {half === 0 ? "Whole month" : half === 1 ? "1st half" : "2nd half"} · {Number(option.start.slice(8))}–{Number(option.end.slice(8))}
                     </button>
                   );
                 })}
@@ -628,7 +630,9 @@ export default function BatchPayroll() {
             </div>
           </div>
           <p className={`mt-3 text-xs ${muted}`}>
-            <span className={`font-semibold ${strong}`}>{period.label}</span> · Regular and COS staff get half of their monthly rate; contributions and tax are split evenly between the two halves; {peraHint} Job order pay is the daily rate × days worked.
+            <span className={`font-semibold ${strong}`}>{period.label}</span> · {period.monthly
+              ? "Monthly payroll: regular and COS staff get their full monthly rate less unpaid absences, with the month's contributions and tax deducted once;"
+              : "Semi-monthly: regular and COS staff get half of their monthly rate; contributions and tax are split evenly between the two halves;"} {peraHint} Job order pay is the daily rate × days worked.
           </p>
         </section>
 
@@ -868,7 +872,7 @@ export default function BatchPayroll() {
                         <td className="px-2 py-3"><input type="checkbox" aria-label={`Select ${record.employeeName}`} checked={selectedRecords.has(record.id)} disabled={released} onChange={() => toggleRecord(record.id)} /></td>
                         <td className="px-2 py-3">
                           <p className={`font-medium ${strong}`}>{record.employeeName}</p>
-                          <p className={`text-xs ${muted}`}>{record.employeeBiometricId} · {CATEGORY_LABELS[record.employeeCategory]} · {formatDepartmentLabel(record.campus)}{record.payFrequency !== "semi_monthly" ? " · monthly" : ""}</p>
+                          <p className={`text-xs ${muted}`}>{record.employeeBiometricId} · {CATEGORY_LABELS[record.employeeCategory]} · {formatDepartmentLabel(record.campus)}{record.payFrequency === "semi_monthly" ? ` · ${formatPeriod(record.payPeriodStart, record.payPeriodEnd)}` : " · monthly"}</p>
                         </td>
                         <td className={`px-2 py-3 text-right tabular-nums ${strong}`}>{formatMoney(Number(record.grossSalary || 0) + Number(record.overtimePay || 0))}</td>
                         <td className={`px-2 py-3 text-right tabular-nums ${strong}`}>{formatMoney(record.totalDeduction)}</td>

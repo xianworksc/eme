@@ -827,8 +827,8 @@ export default function AccountingManagement() {
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
               <div className="space-y-1">
-                <label className={`text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Month</label>
-                <select
+                <label htmlFor="accounting-management-month" className={`text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Month</label>
+                <select id="accounting-management-month"
                   value={month}
                   onChange={(event) => setMonth(event.target.value)}
                   className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
@@ -840,8 +840,8 @@ export default function AccountingManagement() {
               </div>
 
               <div className="space-y-1">
-                <label className={`text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Year</label>
-                <input
+                <label htmlFor="accounting-management-year" className={`text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Year</label>
+                <input id="accounting-management-year"
                   type="number"
                   value={year}
                   onChange={(event) => setYear(event.target.value)}
@@ -851,8 +851,8 @@ export default function AccountingManagement() {
               </div>
 
               <div className="space-y-1">
-                <label className={`text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Office</label>
-                <select
+                <label htmlFor="accounting-management-office" className={`text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Office</label>
+                <select id="accounting-management-office"
                   value={officeFilter}
                   onChange={(event) => setOfficeFilter(event.target.value)}
                   className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
@@ -865,8 +865,8 @@ export default function AccountingManagement() {
               </div>
 
               <div className="space-y-1">
-                <label className={`text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Search</label>
-                <input
+                <label htmlFor="accounting-management-search" className={`text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Search</label>
+                <input id="accounting-management-search"
                   type="text"
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
@@ -898,8 +898,8 @@ export default function AccountingManagement() {
                 <form onSubmit={handleSaveSalary} className={`rounded-xl border p-4 space-y-3 ${isDarkMode ? "border-slate-700 bg-slate-800/40" : "border-slate-200 bg-white"}`}>
                   <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-2">
                     <div className="space-y-1">
-                      <label className={`text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Employee</label>
-                      <select
+                      <label htmlFor="accounting-management-employee" className={`text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Employee</label>
+                      <select id="accounting-management-employee"
                         value={editingSalary || !salaryEmployeeChoices.some((choice) => choice.biometricId === salaryBiometricKey) ? "" : salaryBiometricKey}
                         onChange={(event) => selectSalaryEmployee(event.target.value)}
                         disabled={Boolean(editingSalary)}
@@ -931,8 +931,8 @@ export default function AccountingManagement() {
 
                   <div className="grid grid-cols-[1fr_7.5rem] gap-2">
                     <div className="space-y-1">
-                      <label className={`text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Employee Name</label>
-                      <input
+                      <label htmlFor="accounting-management-employee-name" className={`text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Employee Name</label>
+                      <input id="accounting-management-employee-name"
                         type="text"
                         value={salaryEmployeeName}
                         onChange={(event) => setSalaryEmployeeName(event.target.value)}
@@ -942,8 +942,8 @@ export default function AccountingManagement() {
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className={`text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Biometric ID</label>
-                      <input
+                      <label htmlFor="accounting-management-biometric-id" className={`text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Biometric ID</label>
+                      <input id="accounting-management-biometric-id"
                         type="text"
                         value={salaryEmployeeBiometricId}
                         onChange={(event) => setSalaryEmployeeBiometricId(event.target.value)}
@@ -954,54 +954,62 @@ export default function AccountingManagement() {
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
-                    <select
-                      value={salaryCategory}
-                      onChange={(event) => setSalaryCategory(event.target.value)}
-                      aria-label="Employee category"
-                      className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
-                    >
-                      {EMPLOYEE_CATEGORY_OPTIONS.map((category) => (
-                        <option key={category} value={category}>{category}</option>
-                      ))}
-                    </select>
+                    <label className="block space-y-1">
+                      <span className={`block text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Employee Category</span>
+                      <select
+                        value={salaryCategory}
+                        onChange={(event) => setSalaryCategory(event.target.value)}
+                        className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
+                      >
+                        {EMPLOYEE_CATEGORY_OPTIONS.map((category) => (
+                          <option key={category} value={category}>{category}</option>
+                        ))}
+                      </select>
+                    </label>
 
                     {salaryCategory === "job_order" ? (
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={salaryDailyRate}
-                        onChange={(event) => setSalaryDailyRate(event.target.value)}
-                        aria-label="Daily rate"
-                        placeholder="Daily rate"
-                        className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
-                      />
+                      <label className="block space-y-1">
+                        <span className={`block text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Daily Rate</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={salaryDailyRate}
+                          onChange={(event) => setSalaryDailyRate(event.target.value)}
+                          placeholder="Daily rate"
+                          className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
+                        />
+                      </label>
                     ) : (
-                      <input
-                        type="text"
-                        value={salaryAssigned ? salaryAssigned.label : salaryGrade}
-                        onChange={(event) => setSalaryGrade(event.target.value)}
-                        readOnly={Boolean(salaryAssigned)}
-                        aria-label="Salary grade"
-                        placeholder="Salary grade (e.g. SG-11)"
-                        className={`w-full px-3 py-2 rounded-lg border text-sm ${salaryAssigned ? "cursor-not-allowed opacity-80" : ""} ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
-                      />
+                      <label className="block space-y-1">
+                        <span className={`block text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Salary Grade</span>
+                        <input
+                          type="text"
+                          value={salaryAssigned ? salaryAssigned.label : salaryGrade}
+                          onChange={(event) => setSalaryGrade(event.target.value)}
+                          readOnly={Boolean(salaryAssigned)}
+                          placeholder="Salary grade (e.g. SG-11)"
+                          className={`w-full px-3 py-2 rounded-lg border text-sm ${salaryAssigned ? "cursor-not-allowed opacity-80" : ""} ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
+                        />
+                      </label>
                     )}
                   </div>
 
                   {salaryCategory !== "job_order" ? (
                     <>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={salaryAssigned ? String(salaryAssigned.monthlySalary) : salaryGradeAmount}
-                        onChange={(event) => setSalaryGradeAmount(event.target.value)}
-                        readOnly={Boolean(salaryAssigned)}
-                        aria-label="Salary grade amount"
-                        placeholder="Monthly rate (salary grade amount)"
-                        className={`w-full px-3 py-2 rounded-lg border text-sm ${salaryAssigned ? "cursor-not-allowed opacity-80" : ""} ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
-                      />
+                      <label className="block space-y-1">
+                        <span className={`block text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Monthly Rate (Salary Grade Amount)</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={salaryAssigned ? String(salaryAssigned.monthlySalary) : salaryGradeAmount}
+                          onChange={(event) => setSalaryGradeAmount(event.target.value)}
+                          readOnly={Boolean(salaryAssigned)}
+                          placeholder="Monthly rate (salary grade amount)"
+                          className={`w-full px-3 py-2 rounded-lg border text-sm ${salaryAssigned ? "cursor-not-allowed opacity-80" : ""} ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
+                        />
+                      </label>
                     </>
                   ) : null}
 
@@ -1024,71 +1032,81 @@ export default function AccountingManagement() {
                   )}
 
                   <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="number"
-                      min="0"
-                      step="1"
-                      value={salaryPresentDays}
-                      onChange={(event) => setSalaryPresentDays(event.target.value)}
-                      aria-label="Present days"
-                      placeholder={salaryCategory === "job_order" ? "Rendered days" : "Present days"}
-                      className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
-                    />
+                    <label className="block space-y-1">
+                      <span className={`block text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>{salaryCategory === "job_order" ? "Rendered Days" : "Present Days"}</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={salaryPresentDays}
+                        onChange={(event) => setSalaryPresentDays(event.target.value)}
+                        placeholder={salaryCategory === "job_order" ? "Rendered days" : "Present days"}
+                        className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
+                      />
+                    </label>
 
                     {salaryCategory === "cos" ? (
-                      <input
-                        type="number"
-                        min="0"
-                        step="1"
-                        value={salaryWorkingDays}
-                        onChange={(event) => setSalaryWorkingDays(event.target.value)}
-                        aria-label="Working days"
-                        placeholder="Working days"
-                        className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
-                      />
+                      <label className="block space-y-1">
+                        <span className={`block text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Working Days</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={salaryWorkingDays}
+                          onChange={(event) => setSalaryWorkingDays(event.target.value)}
+                          placeholder="Working days"
+                          className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
+                        />
+                      </label>
                     ) : (
-                      <input
-                        type="number"
-                        min="0"
-                        step="1"
-                        value={salaryAbsentDays}
-                        onChange={(event) => setSalaryAbsentDays(event.target.value)}
-                        aria-label="Absent days"
-                        placeholder="Absent days"
-                        className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
-                      />
+                      <label className="block space-y-1">
+                        <span className={`block text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Absent Days</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={salaryAbsentDays}
+                          onChange={(event) => setSalaryAbsentDays(event.target.value)}
+                          placeholder="Absent days"
+                          className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
+                        />
+                      </label>
                     )}
                   </div>
 
                   {salaryCategory === "cos" && (
                     <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="number"
-                        min="0"
-                        step="1"
-                        value={salaryAbsentDays}
-                        onChange={(event) => setSalaryAbsentDays(event.target.value)}
-                        aria-label="Absent days"
-                        placeholder="Absent days"
-                        className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
-                      />
-                      <input
-                        type="number"
-                        min="0"
-                        step="1"
-                        value={salaryHolidayDays}
-                        onChange={(event) => setSalaryHolidayDays(event.target.value)}
-                        aria-label="Holiday days"
-                        placeholder="Holiday days (unpaid)"
-                        className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
-                      />
+                      <label className="block space-y-1">
+                        <span className={`block text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Absent Days</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={salaryAbsentDays}
+                          onChange={(event) => setSalaryAbsentDays(event.target.value)}
+                          placeholder="Absent days"
+                          className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className={`block text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Holiday Days (Unpaid)</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={salaryHolidayDays}
+                          onChange={(event) => setSalaryHolidayDays(event.target.value)}
+                          placeholder="Holiday days (unpaid)"
+                          className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}
+                        />
+                      </label>
                     </div>
                   )}
 
                   <div className="grid grid-cols-2 gap-2">
                     <div className="space-y-1">
-                      <label className={`text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Pay Period Start</label>
-                      <input
+                      <label htmlFor="accounting-management-pay-period-start" className={`text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Pay Period Start</label>
+                      <input id="accounting-management-pay-period-start"
                         type="date"
                         value={salaryPayPeriodStart}
                         onChange={(event) => setSalaryPayPeriodStart(event.target.value)}
@@ -1096,8 +1114,8 @@ export default function AccountingManagement() {
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className={`text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Pay Period End</label>
-                      <input
+                      <label htmlFor="accounting-management-pay-period-end" className={`text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Pay Period End</label>
+                      <input id="accounting-management-pay-period-end"
                         type="date"
                         value={salaryPayPeriodEnd}
                         onChange={(event) => setSalaryPayPeriodEnd(event.target.value)}
@@ -1123,30 +1141,63 @@ export default function AccountingManagement() {
                       config={deductionConfig}
                       disabled={!salaryAutoGovernmentDeductions}
                     />
-                    <input type="number" min="0" step="0.01" value={salaryAllowance} onChange={(event) => setSalaryAllowance(event.target.value)} aria-label="Allowance" placeholder="Allowance" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
-                    <input type="number" min="0" step="0.01" value={salaryOvertimeHours} onChange={(event) => setSalaryOvertimeHours(event.target.value)} aria-label="Overtime hours" placeholder="Overtime hours" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
-                    <input type="number" min="0" step="0.01" value={salaryOvertimeRate} onChange={(event) => setSalaryOvertimeRate(event.target.value)} aria-label="Overtime rate" placeholder="Overtime rate" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
+                    <label className="block space-y-1">
+                      <span className={`block text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Allowance</span>
+                      <input type="number" min="0" step="0.01" value={salaryAllowance} onChange={(event) => setSalaryAllowance(event.target.value)} placeholder="Allowance" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className={`block text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Overtime Hours</span>
+                      <input type="number" min="0" step="0.01" value={salaryOvertimeHours} onChange={(event) => setSalaryOvertimeHours(event.target.value)} placeholder="Overtime hours" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className={`block text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Overtime Rate</span>
+                      <input type="number" min="0" step="0.01" value={salaryOvertimeRate} onChange={(event) => setSalaryOvertimeRate(event.target.value)} placeholder="Overtime rate" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
+                    </label>
                     <p className={`col-span-2 text-xs font-semibold uppercase tracking-wide ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>
                       Deductions
                     </p>
-                    <input type="number" min="0" step="0.01" value={salaryTax} onChange={(event) => setSalaryTax(event.target.value)} aria-label="Withholding tax" placeholder="Withholding tax" disabled={salaryAutoGovernmentDeductions} className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
-                    <input type="number" min="0" step="0.01" value={salarySss} onChange={(event) => setSalarySss(event.target.value)} aria-label="SSS deduction" placeholder="SSS deduction" disabled={salaryAutoGovernmentDeductions} className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
-                    <input type="number" min="0" step="0.01" value={salaryGsis} onChange={(event) => setSalaryGsis(event.target.value)} aria-label="GSIS deduction" placeholder="GSIS deduction" disabled={salaryAutoGovernmentDeductions} className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
-                    <input type="number" min="0" step="0.01" value={salaryPhilhealth} onChange={(event) => setSalaryPhilhealth(event.target.value)} aria-label="PhilHealth deduction" placeholder="PhilHealth deduction" disabled={salaryAutoGovernmentDeductions} className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
-                    <input type="number" min="0" step="0.01" value={salaryPagibig} onChange={(event) => setSalaryPagibig(event.target.value)} aria-label="Pag-IBIG deduction" placeholder="Pag-IBIG deduction" disabled={salaryAutoGovernmentDeductions} className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
-                    <input type="number" min="0" step="0.01" value={salaryOtherDeduction} onChange={(event) => setSalaryOtherDeduction(event.target.value)} aria-label="Other deduction" placeholder="Other deduction" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
+                    <label className="block space-y-1">
+                      <span className={`block text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Withholding Tax</span>
+                      <input type="number" min="0" step="0.01" value={salaryTax} onChange={(event) => setSalaryTax(event.target.value)} placeholder="Withholding tax" disabled={salaryAutoGovernmentDeductions} className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className={`block text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>SSS</span>
+                      <input type="number" min="0" step="0.01" value={salarySss} onChange={(event) => setSalarySss(event.target.value)} placeholder="SSS deduction" disabled={salaryAutoGovernmentDeductions} className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className={`block text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>GSIS</span>
+                      <input type="number" min="0" step="0.01" value={salaryGsis} onChange={(event) => setSalaryGsis(event.target.value)} placeholder="GSIS deduction" disabled={salaryAutoGovernmentDeductions} className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className={`block text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>PhilHealth</span>
+                      <input type="number" min="0" step="0.01" value={salaryPhilhealth} onChange={(event) => setSalaryPhilhealth(event.target.value)} placeholder="PhilHealth deduction" disabled={salaryAutoGovernmentDeductions} className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className={`block text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Pag-IBIG</span>
+                      <input type="number" min="0" step="0.01" value={salaryPagibig} onChange={(event) => setSalaryPagibig(event.target.value)} placeholder="Pag-IBIG deduction" disabled={salaryAutoGovernmentDeductions} className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className={`block text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Other Deductions</span>
+                      <input type="number" min="0" step="0.01" value={salaryOtherDeduction} onChange={(event) => setSalaryOtherDeduction(event.target.value)} placeholder="Other deduction" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`} />
+                    </label>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
-                    <select value={salaryStatus} onChange={(event) => setSalaryStatus(event.target.value)} aria-label="Salary status" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}>
-                      <option value="pending">pending</option>
-                      <option value="paid">paid</option>
-                    </select>
-                    <select value={salaryOffice} onChange={(event) => setSalaryOffice(event.target.value)} aria-label="Salary office" className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}>
-                      {OFFICE_OPTIONS.map((office) => (
-                        <option key={office.value} value={office.value}>{office.label}</option>
-                      ))}
-                    </select>
+                    <label className="block space-y-1">
+                      <span className={`block text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Status</span>
+                      <select value={salaryStatus} onChange={(event) => setSalaryStatus(event.target.value)} className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}>
+                        <option value="pending">pending</option>
+                        <option value="paid">paid</option>
+                      </select>
+                    </label>
+                    <label className="block space-y-1">
+                      <span className={`block text-xs font-medium ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>Office</span>
+                      <select value={salaryOffice} onChange={(event) => setSalaryOffice(event.target.value)} className={`w-full px-3 py-2 rounded-lg border text-sm ${isDarkMode ? "bg-slate-700 border-slate-600 text-white" : "bg-white border-slate-300 text-slate-900"}`}>
+                        {OFFICE_OPTIONS.map((office) => (
+                          <option key={office.value} value={office.value}>{office.label}</option>
+                        ))}
+                      </select>
+                    </label>
                   </div>
 
                   <div className="flex flex-wrap gap-2">

@@ -1,25 +1,37 @@
 import { getAuthToken } from "./authSession";
 
-// Semi-monthly payroll helpers shared by the batch payroll page and the
-// employee "My Payslips" page.
+// Payroll helpers shared by the batch payroll page and the employee
+// "My Payslips" page. The pay period is a whole month by default (half 0);
+// half 1 / 2 are the 1st–15th and 16th–last day for semi-monthly offices.
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 export const MONTH_OPTIONS = MONTHS.map((label, index) => ({ value: index + 1, label }));
 
 const pad = (value) => String(value).padStart(2, "0");
 
-export const semiMonthlyPeriod = (year, month, half) => {
+export const payPeriod = (year, month, half = 0) => {
+  const h = Number(half) || 0;
   const last = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate();
-  const start = `${year}-${pad(month)}-${Number(half) === 1 ? "01" : "16"}`;
-  const end = `${year}-${pad(month)}-${Number(half) === 1 ? "15" : pad(last)}`;
-  return { year: Number(year), month: Number(month), half: Number(half), start, end, label: formatPeriod(start, end) };
+  const start = `${year}-${pad(month)}-${h === 2 ? "16" : "01"}`;
+  const end = `${year}-${pad(month)}-${h === 1 ? "15" : pad(last)}`;
+  return {
+    year: Number(year),
+    month: Number(month),
+    half: h,
+    start,
+    end,
+    monthly: h === 0,
+    label: formatPeriod(start, end)
+  };
 };
 
-/** The pay period to prepare by default: the current half of the month. */
+export const semiMonthlyPeriod = (year, month, half) => payPeriod(year, month, Number(half) === 1 ? 1 : 2);
+
+/** The pay period to prepare by default: the whole current month. */
 export const defaultBatchPeriod = (date = new Date()) => ({
   year: date.getFullYear(),
   month: date.getMonth() + 1,
-  half: date.getDate() <= 15 ? 1 : 2
+  half: 0
 });
 
 export const formatPeriod = (start, end) => {

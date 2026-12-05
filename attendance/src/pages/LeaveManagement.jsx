@@ -203,9 +203,9 @@ export default function LeaveManagement() {
             <section className="min-w-0 rounded-[26px] border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
               <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <h2 className="text-lg font-bold">Leave records</h2>
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <select value={department} onChange={(event) => setDepartment(event.target.value)} aria-label="Filter by department" className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"><option value="all">All departments</option>{departments.map((item) => <option key={item} value={item}>{item}</option>)}</select>
-                  <div className="relative"><Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search employee..." className="w-full rounded-lg border border-slate-200 py-2 pl-8 pr-3 text-sm outline-none focus:border-teal-500 sm:w-44" /></div>
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                  <label className="block"><span className="mb-1 block text-xs font-medium text-slate-600">Department</span><select value={department} onChange={(event) => setDepartment(event.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"><option value="all">All departments</option>{departments.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+                  <div><label htmlFor="leave-management-search" className="mb-1 block text-xs font-medium text-slate-600">Search employee</label><div className="relative"><Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" /><input id="leave-management-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search employee..." className="w-full rounded-lg border border-slate-200 py-2 pl-8 pr-3 text-sm outline-none focus:border-teal-500 sm:w-44" /></div></div>
                 </div>
               </div>
               <div className="hidden overflow-x-auto rounded-xl border border-slate-200">

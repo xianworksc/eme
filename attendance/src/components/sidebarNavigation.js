@@ -3,6 +3,7 @@ import {
   BarChart3,
   CalendarClock,
   CalendarDays,
+  CalendarHeart,
   Contact,
   Hourglass,
   FileSpreadsheet,
@@ -21,6 +22,8 @@ const PAGES = {
   staffDashboard: { label: "Dashboard", to: "/staff/dashboard", icon: LayoutDashboard, roles: ["hr", "accounting", "staff"] },
   // Every employee's own released payslips.
   myPayslips: { label: "My Payslips", to: "/my-payslips", icon: Receipt, roles: ["hr", "accounting", "staff"] },
+  // Every employee's own wellness leave, service credits and leave.
+  myLeaveCredits: { label: "My Leave Credits", to: "/my-leave-credits", icon: CalendarHeart, roles: ["hr", "accounting", "staff"] },
   // Employees and their login accounts are one record, so the directory,
   // account access and batch upload live in one collapsible group.
   employees: {
@@ -38,7 +41,7 @@ const PAGES = {
   officialTime: { label: "Official Time", to: "/official-time", icon: CalendarClock, roles: ["admin", "hr"] },
   leaves: { label: "Leave Tracking", to: "/leaves", icon: CalendarDays, roles: ["admin", "hr"] },
   // Compensatory overtime credits (COC) and their use as CTO.
-  serviceCredits: { label: "Service Credits (COC)", to: "/service-credits", icon: Hourglass, roles: ["admin", "hr"] },
+  serviceCredits: { label: "Service Credits", to: "/service-credits", icon: Hourglass, roles: ["admin", "hr"] },
   batchPayroll: { label: "Payroll", to: "/payroll/batch", icon: Layers, roles: ["admin", "hr", "accounting"] },
   loanDeductions: { label: "Loans & Deductions", to: "/payroll/deductions", icon: HandCoins, roles: ["admin", "hr", "accounting"] },
   accounting: { label: "Payroll & Accounting", to: "/accounting", icon: Wallet, roles: ["admin", "accounting"] },
@@ -80,7 +83,7 @@ const pageForRole = (page, role) => {
 // HR and accounting follow, then system administration. Absence forecasting
 // is attendance analytics, so it closes the Time & Attendance group.
 const SECTIONS = [
-  { id: "overview", label: null, items: ["adminDashboard", "staffDashboard", "myPayslips"] },
+  { id: "overview", label: null, items: ["adminDashboard", "staffDashboard", "myPayslips", "myLeaveCredits"] },
   { id: "people", label: "People", items: ["employees"] },
   { id: "time", label: "Time & Attendance", items: ["attendance", "officialTime", "leaves", "serviceCredits", "forecasting"] },
   { id: "payroll", label: "Payroll", items: ["batchPayroll", "loanDeductions", "accounting", "salaryGrades"] },
@@ -113,9 +116,9 @@ export const getSidebarSections = (roleValue) => {
     }))
     .filter((section) => section.items.length > 0);
 
-  // With only one or two links (staff) headings add noise, not structure.
+  // With only a few links (staff) headings add noise, not structure.
   const total = sections.reduce((sum, section) => sum + section.items.length, 0);
-  return total <= 3 ? sections.map((section) => ({ ...section, label: null })) : sections;
+  return total <= 4 ? sections.map((section) => ({ ...section, label: null })) : sections;
 };
 
 /** Flat, ordered list of links for a role (kept for existing callers). */

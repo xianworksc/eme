@@ -4,11 +4,11 @@ import { CalendarDays, Check, Clock3, LoaderCircle, LogOut, Menu, Plus, Search, 
 import { clearAuthSession, getAuthToken, getAuthUserFromToken } from "../utils/authSession";
 import SidebarBranding from "../components/SidebarBranding";
 import SidebarNav from "../components/SidebarNav";
-import { fetchServiceCredits, formatHours } from "../utils/serviceCredits";
+import { fetchServiceCredits, fetchWellnessBalance, formatDays, formatHours } from "../utils/serviceCredits";
 
 const LEAVE_TYPES = [
   ["annual", "Annual leave"], ["sick", "Sick leave"], ["emergency", "Emergency leave"],
-  ["maternity", "Maternity leave"], ["paternity", "Paternity leave"], ["cto", "Compensatory time-off (CTO)"], ["other", "Other"]
+  ["maternity", "Maternity leave"], ["paternity", "Paternity leave"], ["cto", "Compensatory time-off (CTO)"], ["wellness", "Wellness leave"], ["other", "Other"]
 ];
 
 const formatDate = (value) => {
@@ -52,6 +52,22 @@ export default function LeaveManagement() {
       .catch((err) => { if (!cancelled) setCocBalance({ error: err.message }); });
     return () => { cancelled = true; };
   }, [API, form.leaveType, form.userId]);
+
+  // Wellness leave left in the year of the start date (5 days a year).
+  const wellnessYear = (form.startDate || new Date().toISOString()).slice(0, 4);
+  const [wellness, setWellness] = useState(null);
+  useEffect(() => {
+    if (form.leaveType !== "wellness" || !form.userId) {
+      setWellness(null);
+      return undefined;
+    }
+    let cancelled = false;
+    setWellness({ loading: true });
+    fetchWellnessBalance(API, form.userId, wellnessYear)
+      .then((data) => { if (!cancelled) setWellness(data.wellness); })
+      .catch((err) => { if (!cancelled) setWellness({ error: err.message }); });
+    return () => { cancelled = true; };
+  }, [API, form.leaveType, form.userId, wellnessYear]);
 
   const requestHeaders = useMemo(() => ({ Authorization: `Bearer ${token}`, "Content-Type": "application/json" }), [token]);
 
@@ -264,7 +280,7 @@ export default function LeaveManagement() {
             <form onSubmit={submitLeave} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
               <div className="mb-4"><h2 className="text-sm font-bold">Add leave record</h2><p className="text-sm text-slate-500">Approved records count as scheduled leave.</p></div>
               <label className="mb-3 block text-sm font-medium">Employee<select required value={form.userId} onChange={(event) => setForm({ ...form, userId: event.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"><option value="">Select employee</option>{employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.completeName || employee.CompleteName || employee.name || employee.email}</option>)}</select></label>
-              <label className="mb-3 block text-sm font-medium">Leave type<select value={form.leaveType} onChange={(event) => setForm({ ...form, leaveType: event.target.value, ...(event.target.value === "cto" ? { payType: "with_pay" } : {}) })} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5">{LEAVE_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+              <label className="mb-3 block text-sm font-medium">Leave type<select value={form.leaveType} onChange={(event) => setForm({ ...form, leaveType: event.target.value, ...(["cto", "wellness"].includes(event.target.value) ? { payType: "with_pay" } : {}) })} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5">{LEAVE_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
               {form.leaveType === "cto" ? (
                 <div className="mb-3 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2.5 text-sm text-teal-900" role="status">
                   <p className="font-medium">With full pay, from the COC balance</p>
@@ -276,13 +292,25 @@ export default function LeaveManagement() {
                   </p>
                   <p className="mt-0.5 text-xs">Half or whole days only, at most 5 consecutive workdays. <Link to="/service-credits" className="underline">Service Credits</Link></p>
                 </div>
+              ) : form.leaveType === "wellness" ? (
+                <div className="mb-3 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2.5 text-sm text-violet-900" role="status">
+                  <p className="font-medium">With full pay, separate from vacation and sick leave</p>
+                  <p className="mt-0.5">
+                    {!form.userId ? "Select an employee to see their wellness leave."
+                      : !wellness || wellness.loading ? "Checking wellness leave…"
+                      : wellness.error ? wellness.error
+                      : !wellness.covered ? "This employee is not covered: job order and contract of service workers get wellness leave only if their contract says so."
+                      : `${formatDays(wellness.remaining)} of ${wellness.entitlement} left for ${wellness.year}${wellness.pending > 0 ? ` (${formatDays(wellness.pending)} pending)` : ""} · valid until Dec 31, ${wellness.year}.`}
+                  </p>
+                  <p className="mt-0.5 text-xs">CSC MC No. 01, s. 2026: up to 3 consecutive days at a time, filed at least 5 days ahead (emergencies: on return). Unused days lapse at year-end and cannot be converted to cash. Keep mental health details out of the note.</p>
+                </div>
               ) : (
                 <label className="mb-3 block text-sm font-medium">Pay classification<select value={form.payType} onChange={(event) => setForm({ ...form, payType: event.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"><option value="with_pay">With pay (uses leave credits)</option><option value="without_pay">Leave without pay</option></select></label>
               )}
               <div className="mb-3 grid grid-cols-2 gap-3"><label className="text-sm font-medium">Start day portion<select value={form.startDayFraction} onChange={(event) => setForm({ ...form, startDayFraction: Number(event.target.value) })} className="mt-1 w-full rounded-xl border border-slate-200 px-2 py-2.5"><option value={1}>Full day</option><option value={0.5}>Half day</option></select></label><label className="text-sm font-medium">End day portion<select value={form.endDayFraction} onChange={(event) => setForm({ ...form, endDayFraction: Number(event.target.value) })} className="mt-1 w-full rounded-xl border border-slate-200 px-2 py-2.5"><option value={1}>Full day</option><option value={0.5}>Half day</option></select></label></div>
               <div className="mb-3 grid grid-cols-2 gap-3"><label className="text-sm font-medium">Start date<input required type="date" value={form.startDate} onChange={(event) => setForm({ ...form, startDate: event.target.value })} className="mt-1 w-full min-w-0 rounded-xl border border-slate-200 px-2 py-2.5" /></label><label className="text-sm font-medium">End date<input required type="date" min={form.startDate || undefined} value={form.endDate} onChange={(event) => setForm({ ...form, endDate: event.target.value })} className="mt-1 w-full min-w-0 rounded-xl border border-slate-200 px-2 py-2.5" /></label></div>
               <label className="mb-3 block text-sm font-medium">Status<select value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"><option value="approved">Approved</option><option value="pending">Pending review</option><option value="rejected">Rejected</option></select></label>
-              <label className="mb-4 block text-sm font-medium">Note (optional)<textarea rows="3" value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })} className="mt-1 w-full resize-y rounded-xl border border-slate-200 px-3 py-2.5" placeholder="Add a short note" /></label>
+              <label className="mb-4 block text-sm font-medium">Note (optional)<textarea rows="3" value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })} className="mt-1 w-full resize-y rounded-xl border border-slate-200 px-3 py-2.5" placeholder={form.leaveType === "wellness" ? "Optional; the reason is confidential" : "Add a short note"} /></label>
               <button disabled={saving || employees.length === 0} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">{saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}{saving ? "Saving…" : "Save leave record"}</button>
               <p className="mt-3 flex gap-2 text-sm leading-5 text-slate-500"><Clock3 className="mt-0.5 h-4 w-4 shrink-0" />Only approved leave dates are excluded from absence forecasting.</p>
             </form>

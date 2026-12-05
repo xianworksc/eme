@@ -16,6 +16,7 @@ import {
   hoursPerDayOf,
   isCocCovered,
   sanitizeCocEntry,
+  sanitizeServiceCreditRange,
   suggestCocFromAttendance,
   suggestedDayType
 } from "../utils/serviceCredits.js";
@@ -65,6 +66,8 @@ const serializeEntry = (entry) => {
   return {
     id: value.id,
     workDate: String(value.workDate).slice(0, 10),
+    endDate: value.endDate ? String(value.endDate).slice(0, 10) : null,
+    days: value.days === null || value.days === undefined ? null : Number(value.days),
     dayType: value.dayType,
     hoursRendered: Number(value.hoursRendered || 0),
     authority: value.authority || "",
@@ -241,12 +244,42 @@ const saveEntry = async (req, res, existing) => {
   if (!isCocCovered(employee.employeeCategory)) {
     return res.status(400).json({ message: "Only regular (permanent, temporary or casual) employees earn COC. Job order and contract of service workers are not covered by CSC-DBM JC No. 2, s. 2004." });
   }
-  const { value, errors } = sanitizeCocEntry(req.body, { today: todayInManila() });
-  if (errors.length) return res.status(400).json({ message: errors.join(" "), errors });
-  const duplicate = await CompensatoryCredit.findOne({
-    where: { userId: employee.id, workDate: value.workDate, ...(existing ? { id: { [Op.ne]: existing.id } } : {}) }
+  const schedule = resolveUserOfficialTime(employee, await getOfficialTimeConfig()).schedule;
+  // Service credits are entered as the date range earned (days computed,
+  // plus the details); hour-based COC entries are still accepted from the API.
+  const isRange = req.body?.endDate !== undefined || req.body?.startDate !== undefined || req.body?.dayType === "service_days";
+  let value;
+  if (isRange) {
+    const range = sanitizeServiceCreditRange(req.body, { today: todayInManila() });
+    if (range.errors.length) return res.status(400).json({ message: range.errors.join(" "), errors: range.errors });
+    value = {
+      workDate: range.value.workDate,
+      endDate: range.value.endDate,
+      days: range.value.days,
+      dayType: "service_days",
+      hoursRendered: Number((range.value.days * hoursPerDayOf(schedule)).toFixed(2)),
+      authority: range.value.authority,
+      activity: range.value.details
+    };
+  } else {
+    const single = sanitizeCocEntry(req.body, { today: todayInManila() });
+    if (single.errors.length) return res.status(400).json({ message: single.errors.join(" "), errors: single.errors });
+    value = { ...single.value, endDate: null, days: null };
+  }
+  const start = value.workDate;
+  const end = value.endDate || value.workDate;
+  const others = await CompensatoryCredit.findAll({
+    where: { userId: employee.id, ...(existing ? { id: { [Op.ne]: existing.id } } : {}) },
+    attributes: ["id", "workDate", "endDate"]
   });
-  if (duplicate) return res.status(400).json({ message: "COC is already recorded for this date. Edit that entry instead." });
+  const overlap = others.find((other) => {
+    const otherStart = String(other.workDate).slice(0, 10);
+    const otherEnd = other.endDate ? String(other.endDate).slice(0, 10) : otherStart;
+    return otherStart <= end && otherEnd >= start;
+  });
+  if (overlap) {
+    return res.status(400).json({ message: `Service credits are already recorded for ${String(overlap.workDate).slice(0, 10)}${overlap.endDate && String(overlap.endDate).slice(0, 10) !== String(overlap.workDate).slice(0, 10) ? ` to ${String(overlap.endDate).slice(0, 10)}` : ""}. Edit that entry instead.` });
+  }
 
   let entry;
   if (existing) {
@@ -255,13 +288,14 @@ const saveEntry = async (req, res, existing) => {
     entry = await CompensatoryCredit.create({ ...value, userId: employee.id, campus: employee.campus || null, recordedBy: requester.id, updatedBy: requester.id });
   }
   // Return the recomputed ledger so the screen shows granted / forfeited hours.
-  const schedule = resolveUserOfficialTime(employee, await getOfficialTimeConfig()).schedule;
   const { entries, ctoLeaves } = (await loadCredits([employee.id])).get(employee.id);
   const credits = employeeCredits({ employee, schedule, entries, ctoLeaves, asOf: todayInManila() });
   const lot = credits.lots.find((item) => item.id === entry.id);
+  const perDay = hoursPerDayOf(schedule);
+  const amount = (hours) => (isRange ? `${Number((hours / perDay).toFixed(2))} day(s) (${hours} h)` : `${hours} COC hours`);
   const message = lot && lot.forfeited > 0
-    ? `Saved. ${lot.granted} of ${lot.credit} COC hours granted; ${lot.forfeited} forfeited: ${lot.forfeitReason}`
-    : `Saved. ${lot ? lot.granted : value.hoursRendered} COC hours earned.`;
+    ? `Saved. ${amount(lot.granted)} of ${amount(lot.credit)} granted; ${amount(lot.forfeited)} forfeited: ${lot.forfeitReason}`
+    : `Saved. ${amount(lot ? lot.granted : value.hoursRendered)} of service credits added.`;
   return res.status(existing ? 200 : 201).json({ message, entry: serializeEntry(entry), rules: RULES, ...credits });
 };
 

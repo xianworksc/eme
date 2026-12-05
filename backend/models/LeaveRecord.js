@@ -13,7 +13,8 @@ const LeaveRecord = sequelize.define("LeaveRecord", {
   },
   leaveType: {
     // "cto" = compensatory time-off, paid from the COC balance (utils/serviceCredits.js).
-    type: DataTypes.ENUM("annual", "sick", "emergency", "maternity", "paternity", "other", "cto"),
+    // "wellness" = wellness leave, 5 days a year (utils/wellnessLeave.js).
+    type: DataTypes.ENUM("annual", "sick", "emergency", "maternity", "paternity", "other", "cto", "wellness"),
     allowNull: false
   },
   startDate: {

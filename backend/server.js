@@ -318,17 +318,25 @@ const ensureUserEmploymentColumns = async () => {
 };
 
 // Existing MySQL databases keep the old leave type ENUM after a safe sync;
-// add "cto" (compensatory time-off) to it.
+// add "cto" (compensatory time-off) and "wellness" (CSC MC No. 01, s. 2026).
 const ensureLeaveTypeEnum = async () => {
   const queryInterface = sequelize.getQueryInterface();
   const columns = await queryInterface.describeTable("LeaveRecords");
   const type = String(columns.leaveType?.type || "");
-  if (/^ENUM/i.test(type) && !/'cto'/i.test(type)) {
+  if (/^ENUM/i.test(type) && (!/'cto'/i.test(type) || !/'wellness'/i.test(type))) {
     await queryInterface.changeColumn("LeaveRecords", "leaveType", {
-      type: DataTypes.ENUM("annual", "sick", "emergency", "maternity", "paternity", "other", "cto"),
+      type: DataTypes.ENUM("annual", "sick", "emergency", "maternity", "paternity", "other", "cto", "wellness"),
       allowNull: false
     });
   }
+};
+
+// Service credits entered as a date range (CompensatoryCredits.endDate/days).
+const ensureCompensatoryCreditColumns = async () => {
+  const queryInterface = sequelize.getQueryInterface();
+  const columns = await queryInterface.describeTable("CompensatoryCredits");
+  if (!columns.endDate) await queryInterface.addColumn("CompensatoryCredits", "endDate", { type: DataTypes.DATEONLY, allowNull: true });
+  if (!columns.days) await queryInterface.addColumn("CompensatoryCredits", "days", { type: DataTypes.DECIMAL(5, 2), allowNull: true });
 };
 
 const startServer = async () => {
@@ -349,6 +357,7 @@ const startServer = async () => {
     await ensureSalaryProfileColumns();
     await ensureUserEmploymentColumns();
     await ensureLeaveTypeEnum();
+    await ensureCompensatoryCreditColumns();
 
     app.listen(PORT, () => {
       console.log("Server running on port", PORT);

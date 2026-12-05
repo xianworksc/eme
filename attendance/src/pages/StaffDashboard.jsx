@@ -7,7 +7,7 @@ import SidebarNav from "../components/SidebarNav";
 import { ROLE_LABELS } from "../components/sidebarNavigation";
 import { clearAuthSession, getAuthToken, getAuthUserFromToken } from "../utils/authSession";
 import { getNetworkBasedSkeletonDelay } from "../utils/networkSkeleton";
-import { fetchMyServiceCredits, formatDate, formatHours } from "../utils/serviceCredits";
+import { fetchMyLeaves, fetchMyServiceCredits, formatDate, formatDays, formatHours } from "../utils/serviceCredits";
 
 export default function StaffDashboard() {
   const navigate = useNavigate();
@@ -32,6 +32,7 @@ export default function StaffDashboard() {
   const [attendanceRefreshKey, setAttendanceRefreshKey] = useState(0);
   // Own compensatory overtime credits (COC); shown to covered employees only.
   const [serviceCredits, setServiceCredits] = useState(null);
+  const [wellness, setWellness] = useState(null);
   const [attendanceMonth, setAttendanceMonth] = useState(() => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -62,6 +63,9 @@ export default function StaffDashboard() {
     fetchMyServiceCredits(import.meta.env.VITE_API_URL)
       .then((data) => { if (!cancelled) setServiceCredits(data); })
       .catch(() => { if (!cancelled) setServiceCredits(null); });
+    fetchMyLeaves(import.meta.env.VITE_API_URL)
+      .then((data) => { if (!cancelled) setWellness(data.wellness); })
+      .catch(() => { if (!cancelled) setWellness(null); });
     return () => { cancelled = true; };
   }, []);
 
@@ -551,33 +555,35 @@ export default function StaffDashboard() {
               </section>
             )}
 
-            {serviceCredits?.employee?.covered && (
-              <section className={`rounded-[1.35rem] border p-4 md:p-5 ${isDarkMode ? "border-slate-700 bg-slate-900/50" : "border-slate-200 bg-white"}`} aria-labelledby="my-service-credits">
+            {(serviceCredits?.employee?.covered || wellness?.covered) && (
+              <section className={`rounded-[1.35rem] border p-4 md:p-5 ${isDarkMode ? "border-slate-700 bg-slate-900/50" : "border-slate-200 bg-white"}`} aria-labelledby="my-leave-credits">
                 <div className="flex items-start justify-between gap-4">
                   <div className="min-w-0 flex-1">
-                    <h2 id="my-service-credits" className={`text-sm font-semibold ${strongClass}`}>My service credits (COC)</h2>
-                    <p className={`mt-1 text-sm ${mutedClass}`}>Compensatory overtime credits you can use as compensatory time-off (CTO) with full pay. Ask HR to schedule a CTO.</p>
+                    <h2 id="my-leave-credits" className={`text-sm font-semibold ${strongClass}`}>My leave credits</h2>
+                    <p className={`mt-1 text-sm ${mutedClass}`}>Available with full pay. Ask HR to file a leave.</p>
                   </div>
-                  <div className="shrink-0 text-right">
-                    <p className={`text-2xl font-bold tabular-nums ${strongClass}`}>{formatHours(serviceCredits.summary.balance)}</p>
-                    <p className={`text-xs ${mutedClass}`}>about {serviceCredits.summary.balanceDays} day{serviceCredits.summary.balanceDays === 1 ? "" : "s"} of CTO</p>
-                  </div>
+                  <Link to="/my-leave-credits" className={`shrink-0 text-sm font-medium underline ${isDarkMode ? "text-emerald-300" : "text-emerald-700"}`}>View details</Link>
                 </div>
-                {serviceCredits.summary.expiringThisYear > 0 && (
-                  <p className={`mt-2 text-sm ${isDarkMode ? "text-amber-300" : "text-amber-700"}`}>
-                    {formatHours(serviceCredits.summary.expiringThisYear)} will lapse on {formatDate(`${serviceCredits.asOf.slice(0, 4)}-12-31`)} if not used.
-                  </p>
-                )}
-                {serviceCredits.lots.length > 0 && (
-                  <ul className={`mt-3 divide-y text-sm ${isDarkMode ? "divide-slate-700" : "divide-slate-200"}`}>
-                    {[...serviceCredits.lots].reverse().slice(0, 4).map((lot) => (
-                      <li key={lot.id} className="flex justify-between gap-3 py-1.5">
-                        <span className={mutedClass}>{formatDate(lot.workDate)} · {lot.authority}</span>
-                        <span className={`tabular-nums ${strongClass}`}>+{formatHours(lot.granted)}{lot.lapsed ? " (lapsed)" : ""}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+                  {wellness?.covered && (
+                    <div className={`rounded-xl border p-3 ${isDarkMode ? "border-slate-700" : "border-slate-200"}`}>
+                      <dt className={`text-xs font-medium uppercase tracking-wide ${mutedClass}`}>Wellness leave {wellness.year}</dt>
+                      <dd className={`mt-1 text-2xl font-bold tabular-nums ${strongClass}`}>{formatDays(wellness.remaining)} <span className={`text-sm font-normal ${mutedClass}`}>of {wellness.entitlement} left</span></dd>
+                      <dd className={`text-xs ${mutedClass}`}>Valid until {formatDate(wellness.validUntil)}{wellness.pending > 0 ? ` · ${formatDays(wellness.pending)} pending` : ""}</dd>
+                    </div>
+                  )}
+                  {serviceCredits?.employee?.covered && (
+                    <div className={`rounded-xl border p-3 ${isDarkMode ? "border-slate-700" : "border-slate-200"}`}>
+                      <dt className={`text-xs font-medium uppercase tracking-wide ${mutedClass}`}>Service credits (CTO)</dt>
+                      <dd className={`mt-1 text-2xl font-bold tabular-nums ${strongClass}`}>{formatDays(serviceCredits.summary.balanceDays)} <span className={`text-sm font-normal ${mutedClass}`}>({formatHours(serviceCredits.summary.balance)})</span></dd>
+                      <dd className={`text-xs ${serviceCredits.summary.expiringThisYear > 0 ? (isDarkMode ? "text-amber-300" : "text-amber-700") : mutedClass}`}>
+                        {serviceCredits.summary.expiringThisYear > 0
+                          ? `${formatHours(serviceCredits.summary.expiringThisYear)} lapse on ${formatDate(`${serviceCredits.asOf.slice(0, 4)}-12-31`)} if not used`
+                          : "Nothing lapses this year"}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
               </section>
             )}
 

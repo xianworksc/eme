@@ -139,7 +139,7 @@ export function GovernmentDeductionSettings({ category, value, onChange, isDarkM
 
 function SettingsLink({ isDarkMode }) {
   return (
-    <Link to="/settings#government-deductions" className={`font-medium underline ${isDarkMode ? "text-emerald-300" : "text-emerald-700"}`}>
+    <Link to="/settings/deductions" className={`font-medium underline ${isDarkMode ? "text-emerald-300" : "text-emerald-700"}`}>
       Rates are set in Settings.
     </Link>
   );

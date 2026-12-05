@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { AlertCircle, CheckCircle, Loader, UserCircle, Moon, Sun, Save, KeyRound, Menu, X, LogOut } from "lucide-react";
+import { AlertCircle, CheckCircle, Loader, UserCircle, Moon, Sun, Save, KeyRound, Menu, X, LogOut, Building2, Receipt, Palette, Landmark } from "lucide-react";
 import PageSkeleton from "../components/PageSkeleton";
 import SidebarBranding from "../components/SidebarBranding";
 import SidebarNav from "../components/SidebarNav";
@@ -9,7 +9,17 @@ import { getNetworkBasedSkeletonDelay, wait } from "../utils/networkSkeleton";
 import ThemeSettingsCard from "../components/ThemeSettingsCard";
 
 const DeductionSettingsCard = lazy(() => import("../components/DeductionSettingsCard"));
-const BrandingSettingsCards = lazy(() => import("../components/BrandingSettingsCards"));
+const OrganizationSettingsCard = lazy(() => import("../components/BrandingSettingsCards").then((module) => ({ default: module.OrganizationSettingsCard })));
+const PayslipSettingsCard = lazy(() => import("../components/BrandingSettingsCards").then((module) => ({ default: module.PayslipSettingsCard })));
+
+// Each settings area is its own page (sidebar: Settings ▸ …).
+const SECTIONS = {
+  account: { title: "Account Settings", description: "Your profile, office and password.", icon: UserCircle },
+  organization: { title: "Organization & Branding", description: "Office name, address, contact details and logos used across the app.", icon: Building2 },
+  payslip: { title: "Payslip & PERA", description: "Payslip header, certifying officer, signature and the PERA amount.", icon: Receipt },
+  theme: { title: "System Theme", description: "Colors used across the app.", icon: Palette },
+  deductions: { title: "Government Deductions", description: "GSIS, PhilHealth, Pag-IBIG, SSS and withholding tax rates.", icon: Landmark }
+};
 
 const OFFICE_OPTIONS = [
   "tourism",
@@ -101,7 +111,10 @@ const compressImageToLimit = async (file, maxBytes) => {
   });
 };
 
-export default function Settings() {
+export default function Settings({ section: sectionProp = "account" }) {
+  const section = SECTIONS[sectionProp] ? sectionProp : "account";
+  const sectionInfo = SECTIONS[section];
+  const SectionIcon = sectionInfo.icon;
   const navigate = useNavigate();
   const API = import.meta.env.VITE_API_URL;
   const token = getAuthToken();
@@ -390,8 +403,11 @@ export default function Settings() {
           }`}>
             <div className="inline-flex items-center gap-2">
               <button type="button" onClick={() => setIsSidebarOpen(true)} aria-label="Open navigation" className={`rounded-lg border p-2 md:hidden ${isDarkMode ? "border-slate-600 text-slate-200" : "border-slate-300 text-slate-700"}`}><Menu className="h-4 w-4" /></button>
-              <UserCircle className="w-5 h-5 text-emerald-600" />
-              <p className={`font-semibold ${isDarkMode ? "text-white" : "text-slate-900"}`}>Account Settings</p>
+              <SectionIcon className="w-5 h-5 text-emerald-600" />
+              <div>
+                <h1 className={`font-semibold ${isDarkMode ? "text-white" : "text-slate-900"}`}>{sectionInfo.title}</h1>
+                <p className={`text-xs ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>{sectionInfo.description}</p>
+              </div>
             </div>
 
             <div className="flex items-center gap-2">
@@ -425,6 +441,7 @@ export default function Settings() {
             </div>
           </div>
 
+          {section === "account" && (
           <div className="p-6 md:p-8 grid grid-cols-1 lg:grid-cols-2 gap-6">
             <form onSubmit={handleUpdateAccount} className={`rounded-xl border p-5 space-y-4 ${
               isDarkMode ? "border-slate-700 bg-slate-700/20" : "border-slate-200 bg-slate-50"
@@ -447,8 +464,8 @@ export default function Settings() {
                 )}
 
                 <div className="flex-1">
-                  <label className={`block text-sm mb-1 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Profile Picture (max 2MB)</label>
-                  <input
+                  <label htmlFor="settings-profile-picture-max-2mb" className={`block text-sm mb-1 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Profile Picture (max 2MB)</label>
+                  <input id="settings-profile-picture-max-2mb"
                     type="file"
                     accept="image/*"
                     onChange={async (e) => {
@@ -505,8 +522,8 @@ export default function Settings() {
               )}
 
               <div>
-                <label className={`block text-sm mb-1 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Complete Name</label>
-                <input
+                <label htmlFor="settings-complete-name" className={`block text-sm mb-1 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Complete Name</label>
+                <input id="settings-complete-name"
                   value={completeName}
                   onChange={(e) => setCompleteName(e.target.value)}
                   className={`w-full px-3 py-2 rounded-lg border focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
@@ -519,8 +536,8 @@ export default function Settings() {
               </div>
 
               <div>
-                <label className={`block text-sm mb-1 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Email</label>
-                <input
+                <label htmlFor="settings-email" className={`block text-sm mb-1 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Email</label>
+                <input id="settings-email"
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -534,8 +551,8 @@ export default function Settings() {
               </div>
 
               <div>
-                  <label className={`block text-sm mb-1 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Office</label>
-                <select
+                  <label htmlFor="settings-office" className={`block text-sm mb-1 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Office</label>
+                <select id="settings-office"
                     value={office}
                     onChange={(e) => setOffice(e.target.value)}
                   className={`w-full px-3 py-2 rounded-lg border focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
@@ -588,8 +605,8 @@ export default function Settings() {
               )}
 
               <div>
-                <label className={`block text-sm mb-1 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Current Password</label>
-                <input
+                <label htmlFor="settings-current-password" className={`block text-sm mb-1 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Current Password</label>
+                <input id="settings-current-password"
                   type="password"
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
@@ -603,8 +620,8 @@ export default function Settings() {
               </div>
 
               <div>
-                <label className={`block text-sm mb-1 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>New Password</label>
-                <input
+                <label htmlFor="settings-new-password" className={`block text-sm mb-1 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>New Password</label>
+                <input id="settings-new-password"
                   type="password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
@@ -618,8 +635,8 @@ export default function Settings() {
               </div>
 
               <div>
-                <label className={`block text-sm mb-1 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Confirm New Password</label>
-                <input
+                <label htmlFor="settings-confirm-new-password" className={`block text-sm mb-1 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Confirm New Password</label>
+                <input id="settings-confirm-new-password"
                   type="password"
                   value={confirmNewPassword}
                   onChange={(e) => setConfirmNewPassword(e.target.value)}
@@ -642,17 +659,24 @@ export default function Settings() {
               </button>
             </form>
           </div>
+          )}
         </div>
 
-        {role === "admin" && (
+        {section === "organization" && role === "admin" && (
           <Suspense fallback={<div className={`rounded-2xl border p-6 text-sm ${isDarkMode ? "border-slate-700 bg-slate-800 text-slate-400" : "border-slate-200 bg-white text-slate-500"}`}>Loading organization settings…</div>}>
-            <BrandingSettingsCards dark={isDarkMode} />
+            <OrganizationSettingsCard dark={isDarkMode} />
           </Suspense>
         )}
 
-        {role === "admin" && <ThemeSettingsCard dark={isDarkMode} token={token} />}
+        {section === "payslip" && role === "admin" && (
+          <Suspense fallback={<div className={`rounded-2xl border p-6 text-sm ${isDarkMode ? "border-slate-700 bg-slate-800 text-slate-400" : "border-slate-200 bg-white text-slate-500"}`}>Loading payslip settings…</div>}>
+            <PayslipSettingsCard dark={isDarkMode} />
+          </Suspense>
+        )}
 
-        {["admin", "hr", "accounting"].includes(role) && (
+        {section === "theme" && role === "admin" && <ThemeSettingsCard dark={isDarkMode} token={token} />}
+
+        {section === "deductions" && ["admin", "hr", "accounting"].includes(role) && (
           <div id="government-deductions" className="scroll-mt-24">
             <Suspense fallback={<div className={`rounded-2xl border p-6 text-sm ${isDarkMode ? "border-slate-700 bg-slate-800 text-slate-400" : "border-slate-200 bg-white text-slate-500"}`}>Loading government deduction settings…</div>}>
               <DeductionSettingsCard dark={isDarkMode} token={token} />

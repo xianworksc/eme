@@ -4,7 +4,11 @@ import {
   applyBatchOverrides,
   batchRowFlags,
   buildSemiMonthlyInputs,
+  buildPayslipInputs,
   currentSemiMonthlyPeriod,
+  parsePayPeriod,
+  payPeriod,
+  toPeriodAmount,
   formatPeriodLabel,
   parseSemiMonthlyPeriod,
   sanitizeBatchOverrides,
@@ -34,6 +38,7 @@ test("parseSemiMonthlyPeriod only accepts exact halves", () => {
   assert.equal(parseSemiMonthlyPeriod({ payPeriodStart: "2026-11-16", payPeriodEnd: "2026-11-30" }).half, 2);
   assert.equal(parseSemiMonthlyPeriod({ year: "2026", month: "11", half: "1" }).end, "2026-11-15");
   assert.equal(parseSemiMonthlyPeriod({ payPeriodStart: "2026-11-01", payPeriodEnd: "2026-11-30" }), null);
+  assert.equal(semiMonthlyPeriod(2026, 11, 0), null);
   assert.equal(parseSemiMonthlyPeriod({ payPeriodStart: "2026-11-16", payPeriodEnd: "2026-11-29" }), null);
   assert.equal(parseSemiMonthlyPeriod({ payPeriodStart: "2026-11-02", payPeriodEnd: "2026-11-15" }), null);
   assert.equal(parseSemiMonthlyPeriod({}), null);
@@ -203,4 +208,66 @@ test("batch payroll is open to admin, HR and accounting only", () => {
   assert.equal(run("accounting"), 200);
   assert.equal(run("staff"), 403);
   assert.equal(run(undefined), 403);
+});
+
+test("the default pay period is the whole month, paid as one monthly payslip", () => {
+  const november = payPeriod(2026, 11);
+  assert.deepEqual(
+    { start: november.start, end: november.end, half: november.half, frequency: november.frequency, share: november.share, label: november.label },
+    { start: "2026-11-01", end: "2026-11-30", half: 0, frequency: "monthly", share: 1, label: "Nov 1–30, 2026" }
+  );
+  assert.equal(payPeriod(2028, 2, 0).end, "2028-02-29");
+  assert.equal(payPeriod(2026, 11, 2).frequency, "semi_monthly");
+  assert.equal(payPeriod(2026, 11, 5), null);
+  assert.equal(parsePayPeriod({ payPeriodStart: "2026-11-01", payPeriodEnd: "2026-11-30" }).half, 0);
+  assert.equal(parsePayPeriod({ payPeriodStart: "2026-11-01", payPeriodEnd: "2026-11-15" }).half, 1);
+  assert.equal(parsePayPeriod({ payPeriodStart: "2026-11-01", payPeriodEnd: "2026-11-29" }), null);
+  assert.equal(parsePayPeriod({ year: 2026, month: 12 }).end, "2026-12-31");
+  assert.equal(parsePayPeriod({ year: 2026, month: 12, half: "1" }).end, "2026-12-15");
+});
+
+test("monthly payslips get the full PERA and monthly carried amounts", () => {
+  assert.equal(toPeriodAmount(1000, "semi_monthly", "monthly"), 2000);
+  assert.equal(toPeriodAmount(2000, "monthly", "monthly"), 2000);
+  assert.equal(toPeriodAmount(2000, "monthly", "semi_monthly"), 1000);
+
+  const fresh = buildPayslipInputs({ employeeCategory: "regular", defaults: null });
+  assert.equal(fresh.pera, 2000);
+  const custom = buildPayslipInputs({ employeeCategory: "regular", defaults: null, pera: { monthlyAmount: 2500, categories: ["regular"] } });
+  assert.equal(custom.pera, 2500);
+  assert.equal(buildPayslipInputs({ employeeCategory: "job_order", defaults: null }).pera, 0);
+
+  // From a half-month payslip: allowance and loans are doubled for the month.
+  const fromHalf = buildPayslipInputs({
+    employeeCategory: "regular",
+    defaults: { employeeCategory: "regular", payFrequency: "semi_monthly", allowance: 750, pera: 1000, otherDeduction: 500 }
+  });
+  assert.equal(fromHalf.allowance, 1500);
+  assert.equal(fromHalf.otherDeduction, 1000);
+
+  // A monthly regular payslip pays the full monthly basic (no split).
+  const result = computeSalaryBreakdown({
+    employeeCategory: "regular",
+    payFrequency: "monthly",
+    salaryGradeAmount: 30000,
+    pera: 2000,
+    allowance: 0,
+    payPeriodStart: "2026-11-01",
+    payPeriodEnd: "2026-11-30"
+  }, {}, DEFAULT_DEDUCTION_SETTINGS);
+  assert.equal(result.computation.basicSalary, 30000);
+  assert.equal(result.computation.grossSalary, 32000);
+});
+
+test("an existing half-month payslip blocks paying the whole month", () => {
+  const flags = batchRowFlags({
+    resolution: { leavePayroll: {}, payrollData: {} },
+    existingRecord: { payslipStatus: "released", payPeriodStart: "2026-11-01", payPeriodEnd: "2026-11-15" },
+    period: payPeriod(2026, 11),
+    hasAccount: true,
+    computation: { netSalary: 1 }
+  });
+  const exists = flags.find((flag) => flag.code === "exists");
+  assert.equal(exists.level, "block");
+  assert.match(exists.message, /Nov 1–15, 2026 already covers part of this period/);
 });

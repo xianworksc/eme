@@ -1,10 +1,12 @@
-// Semi-monthly batch payroll helpers (pure; no database access).
+// Batch payroll helpers (pure; no database access).
 //
-// Pay periods are the 1st–15th and the 16th–last day of a month. Regular and
-// COS staff receive half of the monthly basic each period, government
-// contributions and tax are split evenly between the halves, and PERA (set by
-// the admin, ₱2,000 a month for regular employees by default) is paid half
-// per period. Job order pay is the daily rate × days worked in the half.
+// The pay period is a whole month by default (half 0: the 1st to the last
+// day), paid as one monthly payslip with the full monthly basic, PERA and
+// contributions. Offices that still pay twice a month can prepare the
+// 1st–15th (half 1) and 16th–last day (half 2) instead: regular and COS staff
+// then receive half of the monthly basic each period, contributions and tax
+// are split evenly between the halves and PERA is paid half per period. Job
+// order pay is always the daily rate × days worked in the period.
 
 import { DEFAULT_PAYSLIP_SETTINGS, peraForPeriod } from "./organizationSettings.js";
 
@@ -18,35 +20,64 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 
 export const daysInMonth = (year, month) => new Date(Date.UTC(year, month, 0)).getUTCDate();
 
-export const semiMonthlyPeriod = (year, month, half) => {
+/**
+ * A pay period of one month: half 0 = the whole month (monthly payroll),
+ * 1 = the 1st–15th, 2 = the 16th–last day. `frequency` is the payslip's pay
+ * frequency and `share` the part of the monthly pay it covers.
+ */
+export const payPeriod = (year, month, half = 0) => {
   const y = Number(year);
   const m = Number(month);
-  const h = Number(half);
+  const h = half === "month" || half === "" || half === null || half === undefined ? 0 : Number(half);
   if (!Number.isInteger(y) || y < 2000 || y > 2100) return null;
   if (!Number.isInteger(m) || m < 1 || m > 12) return null;
-  if (h !== 1 && h !== 2) return null;
+  if (h !== 0 && h !== 1 && h !== 2) return null;
   const last = daysInMonth(y, m);
-  const start = `${y}-${pad(m)}-${h === 1 ? "01" : "16"}`;
+  const start = `${y}-${pad(m)}-${h === 2 ? "16" : "01"}`;
   const end = `${y}-${pad(m)}-${h === 1 ? "15" : pad(last)}`;
-  return { year: y, month: m, half: h, start, end, label: formatPeriodLabel(start, end) };
+  return {
+    year: y,
+    month: m,
+    half: h,
+    start,
+    end,
+    frequency: h === 0 ? "monthly" : "semi_monthly",
+    share: h === 0 ? 1 : 0.5,
+    label: formatPeriodLabel(start, end)
+  };
 };
+
+/** A half-month period (half 1 or 2). */
+export const semiMonthlyPeriod = (year, month, half) => (
+  Number(half) === 1 || Number(half) === 2 ? payPeriod(year, month, half) : null
+);
 
 /**
  * Accepts either { year, month, half } or { payPeriodStart, payPeriodEnd }
- * and returns the matching semi-monthly period, or null when the dates are
- * not exactly the 1st–15th or 16th–end of one month.
+ * and returns the matching pay period, or null when the dates are not
+ * exactly a whole month, the 1st–15th or the 16th–end of one month.
  */
-export const parseSemiMonthlyPeriod = (input = {}) => {
-  if (input.year !== undefined && input.month !== undefined && input.half !== undefined) {
-    return semiMonthlyPeriod(input.year, input.month, input.half);
+export const parsePayPeriod = (input = {}) => {
+  if (input.year !== undefined && input.month !== undefined) {
+    return payPeriod(input.year, input.month, input.half);
   }
   const start = String(input.payPeriodStart || "").trim().match(DATE_RE);
   const end = String(input.payPeriodEnd || "").trim().match(DATE_RE);
   if (!start || !end) return null;
-  const half = start[3] === "01" ? 1 : start[3] === "16" ? 2 : 0;
-  const period = semiMonthlyPeriod(start[1], Number(start[2]), half);
+  const year = Number(start[1]);
+  const month = Number(start[2]);
+  const half = start[3] === "16" ? 2
+    : start[3] === "01" && Number(end[3]) === daysInMonth(year, month) ? 0
+      : start[3] === "01" ? 1 : -1;
+  const period = payPeriod(year, month, half);
   if (!period) return null;
   return period.start === input.payPeriodStart.trim() && period.end === input.payPeriodEnd.trim() ? period : null;
+};
+
+/** Like parsePayPeriod, but only half-month periods. */
+export const parseSemiMonthlyPeriod = (input = {}) => {
+  const period = parsePayPeriod(input);
+  return period && period.half !== 0 ? period : null;
 };
 
 export const currentSemiMonthlyPeriod = (date = new Date()) => {
@@ -66,25 +97,33 @@ export const formatPeriodLabel = (start, end) => {
 const money = (value) => Math.round((Number(value) || 0) * 100) / 100;
 
 /**
- * Recurring amounts carried from the last payslip are monthly when that
- * payslip was monthly; a semi-monthly payslip carries them as-is.
+ * Recurring amounts carried from the last payslip, converted between pay
+ * frequencies: a monthly amount is halved for a half-month payslip and a
+ * half-month amount doubled for a monthly one.
  */
-export const toSemiMonthlyAmount = (value, sourceFrequency) => (
-  sourceFrequency === "semi_monthly" ? money(value) : money((Number(value) || 0) / 2)
-);
+export const toPeriodAmount = (value, sourceFrequency, targetFrequency = "semi_monthly") => {
+  const amount = Number(value) || 0;
+  const source = sourceFrequency === "semi_monthly" ? "semi_monthly" : "monthly";
+  const target = targetFrequency === "semi_monthly" ? "semi_monthly" : "monthly";
+  if (source === target) return money(amount);
+  return money(target === "semi_monthly" ? amount / 2 : amount * 2);
+};
+
+export const toSemiMonthlyAmount = (value, sourceFrequency) => toPeriodAmount(value, sourceFrequency, "semi_monthly");
 
 /**
- * The editable starting values for one employee's semi-monthly payslip.
+ * The editable starting values for one employee's payslip.
  * `defaults` is the result of resolvePayslipDefaults (last payslip or
  * legacy profile) or null; `pera` is the admin's PERA setting
- * ({ monthlyAmount, categories }).
+ * ({ monthlyAmount, categories }); `frequency` is the pay period's
+ * ("monthly" or "semi_monthly").
  */
-export const buildSemiMonthlyInputs = ({ employeeCategory, defaults, pera = DEFAULT_PERA }) => {
+export const buildPayslipInputs = ({ employeeCategory, defaults, pera = DEFAULT_PERA, frequency = "monthly" }) => {
   const category = ["regular", "cos", "job_order"].includes(employeeCategory) ? employeeCategory : "regular";
   const sameCategory = Boolean(defaults) && String(defaults.employeeCategory || "").toLowerCase() === category;
   const sourceFrequency = defaults?.payFrequency || "monthly";
-  const carry = (key) => (defaults ? toSemiMonthlyAmount(defaults[key] || 0, sourceFrequency) : 0);
-  const peraAmount = peraForPeriod(pera, category, 0.5);
+  const carry = (key) => (defaults ? toPeriodAmount(defaults[key] || 0, sourceFrequency, frequency) : 0);
+  const peraAmount = peraForPeriod(pera, category, frequency === "semi_monthly" ? 0.5 : 1);
 
   // Other allowances (subsistence, laundry, …) carry over from the last
   // payslip. Payslips made before PERA had its own field kept PERA inside
@@ -111,6 +150,9 @@ export const buildSemiMonthlyInputs = ({ employeeCategory, defaults, pera = DEFA
     deductionOptions: sameCategory ? defaults.deductionOptions : null
   };
 };
+
+/** Half-month starting values (kept for existing callers). */
+export const buildSemiMonthlyInputs = (options) => buildPayslipInputs({ frequency: "semi_monthly", ...options });
 
 export const BATCH_EDITABLE_FIELDS = [
   "pera",
@@ -201,7 +243,15 @@ export const applyBatchOverrides = (payload, overrides = {}) => {
 export const batchRowFlags = ({ resolution, existingRecord, error, period, today, hasAccount, computation }) => {
   const flags = [];
   if (existingRecord) {
-    flags.push({ level: "block", code: "exists", message: `A payslip for this period already exists (${existingRecord.payslipStatus || "draft"}).` });
+    const samePeriod = !period || (existingRecord.payPeriodStart === undefined)
+      || (String(existingRecord.payPeriodStart).slice(0, 10) === period.start && String(existingRecord.payPeriodEnd).slice(0, 10) === period.end);
+    flags.push({
+      level: "block",
+      code: "exists",
+      message: samePeriod
+        ? `A payslip for this period already exists (${existingRecord.payslipStatus || "draft"}).`
+        : `A payslip for ${formatPeriodLabel(String(existingRecord.payPeriodStart).slice(0, 10), String(existingRecord.payPeriodEnd).slice(0, 10))} already covers part of this period (${existingRecord.payslipStatus || "draft"}).`
+    });
   }
   if (error) flags.push({ level: "block", code: "error", message: error });
   if (computation && !error && Number(computation.grossSalary || 0) + Number(computation.overtimePay || 0) <= 0) {

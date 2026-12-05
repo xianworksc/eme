@@ -114,7 +114,39 @@ export default function App() {
           path="/settings"
           element={(
             <ProtectedRoute allowedRoles={["admin", "staff", "hr", "accounting"]}>
-              <Settings />
+              <Settings section="account" />
+            </ProtectedRoute>
+          )}
+        />
+        <Route
+          path="/settings/organization"
+          element={(
+            <ProtectedRoute allowedRoles={["admin"]}>
+              <Settings section="organization" />
+            </ProtectedRoute>
+          )}
+        />
+        <Route
+          path="/settings/payslip"
+          element={(
+            <ProtectedRoute allowedRoles={["admin"]}>
+              <Settings section="payslip" />
+            </ProtectedRoute>
+          )}
+        />
+        <Route
+          path="/settings/theme"
+          element={(
+            <ProtectedRoute allowedRoles={["admin"]}>
+              <Settings section="theme" />
+            </ProtectedRoute>
+          )}
+        />
+        <Route
+          path="/settings/deductions"
+          element={(
+            <ProtectedRoute allowedRoles={["admin", "hr", "accounting"]}>
+              <Settings section="deductions" />
             </ProtectedRoute>
           )}
         />

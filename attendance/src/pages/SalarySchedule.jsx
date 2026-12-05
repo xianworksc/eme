@@ -386,8 +386,9 @@ export default function SalarySchedule() {
                   ))}
                 </select>
               </label>
+              <label className="block text-sm">
+              <span className={`mb-1 block ${muted}`}>Step</span>
               <select
-                aria-label="Step"
                 className={`${controlClass} w-28`}
                 value={effectiveLookupStep}
                 disabled={!lookupGrade}
@@ -397,6 +398,7 @@ export default function SalarySchedule() {
                   <option key={index + 1} value={index + 1}>Step {index + 1}</option>
                 ))}
               </select>
+              </label>
               <div className={`min-w-[9rem] rounded-lg border px-3 py-2 text-sm ${isDarkMode ? "border-slate-600 bg-slate-900" : "border-slate-300 bg-white"}`}>
                 <span className={`block text-[11px] ${muted}`}>Monthly</span>
                 <span className={`font-bold tabular-nums ${strong}`}>{lookupCell ? formatPeso(lookupCell.monthlySalary) : "—"}</span>

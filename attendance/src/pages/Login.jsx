@@ -288,7 +288,7 @@ export default function Login() {
             <form onSubmit={login} className="space-y-5">
               {/* Email field */}
               <div>
-                <label className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Email</label>
+                <label htmlFor="login-email" className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Email</label>
                 <div
                   className={`relative transition-all duration-200 ${
                     focusedField === "email" ? "ring-2 ring-emerald-500" : ""
@@ -299,7 +299,7 @@ export default function Login() {
                       isDarkMode ? "text-slate-400" : "text-slate-500"
                     }`}
                   />
-                  <input
+                  <input id="login-email"
                     type="email"
                     placeholder="you@example.com"
                     value={email}
@@ -318,7 +318,7 @@ export default function Login() {
 
               {/* Password field */}
               <div>
-                <label className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Password</label>
+                <label htmlFor="login-password" className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>Password</label>
                 <div
                   className={`relative transition-all duration-200 ${
                     focusedField === "password" ? "ring-2 ring-emerald-500" : ""
@@ -329,7 +329,7 @@ export default function Login() {
                       isDarkMode ? "text-slate-400" : "text-slate-500"
                     }`}
                   />
-                  <input
+                  <input id="login-password"
                     type={showPassword ? "text" : "password"}
                     placeholder="••••••••"
                     value={password}

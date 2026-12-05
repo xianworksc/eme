@@ -35,11 +35,39 @@ const PAGES = {
   attendance: { label: "Attendance Records", to: "/attendance/records", icon: FileSpreadsheet, roles: ["admin", "hr"] },
   officialTime: { label: "Official Time", to: "/official-time", icon: CalendarClock, roles: ["admin", "hr"] },
   leaves: { label: "Leave Tracking", to: "/leaves", icon: CalendarDays, roles: ["admin", "hr"] },
-  batchPayroll: { label: "Semi-Monthly Payroll", to: "/payroll/batch", icon: Layers, roles: ["admin", "hr", "accounting"] },
+  batchPayroll: { label: "Payroll", to: "/payroll/batch", icon: Layers, roles: ["admin", "hr", "accounting"] },
   accounting: { label: "Payroll & Accounting", to: "/accounting", icon: Wallet, roles: ["admin", "accounting"] },
   salaryGrades: { label: "Salary Grades", to: "/salary-grades", icon: Banknote, roles: ["admin", "hr", "accounting"] },
   forecasting: { label: "Absence Forecasting", to: "/admin/forecasting", icon: BarChart3, roles: ["admin"] },
-  settings: { label: "Settings", to: "/settings", icon: Settings, roles: ["admin", "hr", "accounting", "staff"] }
+  // Each settings area has its own page; children are filtered by role too
+  // (a child without `roles` is visible to everyone who sees the group).
+  settings: {
+    label: "Settings",
+    to: "/settings",
+    icon: Settings,
+    roles: ["admin", "hr", "accounting", "staff"],
+    children: [
+      { label: "Account", to: "/settings", exact: true },
+      { label: "Organization & Branding", to: "/settings/organization", roles: ["admin"] },
+      { label: "Payslip & PERA", to: "/settings/payslip", roles: ["admin"] },
+      { label: "System Theme", to: "/settings/theme", roles: ["admin"] },
+      { label: "Government Deductions", to: "/settings/deductions", roles: ["admin", "hr", "accounting"] }
+    ]
+  }
+};
+
+/**
+ * The page as `role` sees it: children the role may not open are removed,
+ * and a group left with a single child becomes a plain link to that child.
+ */
+const pageForRole = (page, role) => {
+  if (!page.children) return page;
+  const children = page.children.filter((child) => !child.roles || child.roles.includes(role));
+  if (children.length <= 1) {
+    const { children: _children, ...link } = page;
+    return { ...link, to: children[0]?.to || page.to };
+  }
+  return { ...page, children };
 };
 
 // Sidebar order: daily overview first, then the people → time → pay workflow
@@ -72,7 +100,10 @@ export const getSidebarSections = (roleValue) => {
     .map((section) => ({
       id: section.id,
       label: section.label,
-      items: section.items.map((key) => PAGES[key]).filter((page) => page.roles.includes(role))
+      items: section.items
+        .map((key) => PAGES[key])
+        .filter((page) => page.roles.includes(role))
+        .map((page) => pageForRole(page, role))
     }))
     .filter((section) => section.items.length > 0);
 

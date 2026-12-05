@@ -98,7 +98,7 @@ export default function BatchPayroll() {
 
   const period = useMemo(() => payPeriod(periodInput.year, periodInput.month, periodInput.half), [periodInput]);
   const peraHint = Number(peraSetting.monthlyAmount) > 0 && peraSetting.categories.length
-    ? `PERA is ${formatMoney(period.monthly ? peraSetting.monthlyAmount : peraSetting.monthlyAmount / 2)} ${period.monthly ? "a month" : "per half"} for ${peraSetting.categories.map((id) => peraGroups[id] || id).join(", ")} staff (set by the admin in Settings).`
+    ? `PERA is ${formatMoney(peraSetting.monthlyAmount)} a month for ${peraSetting.categories.map((id) => peraGroups[id] || id).join(", ")} staff, paid in full with the first half${period.half === 2 ? " (none on this 2nd-half payslip)" : ""} (set by the admin in Settings).`
     : "No PERA is paid (set by the admin in Settings).";
   const campusParam = lockedOffice || (office === "all" ? "" : office);
 

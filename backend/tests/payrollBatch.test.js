@@ -90,6 +90,25 @@ test("carried amounts are halved from monthly payslips and PERA comes from the s
   assert.equal(current.pera, 1000);
 });
 
+test("PERA is paid in full with the first half, none on the second", () => {
+  const first = buildSemiMonthlyInputs({ employeeCategory: "regular", defaults: null, half: 1 });
+  const second = buildSemiMonthlyInputs({ employeeCategory: "regular", defaults: null, half: 2 });
+  const month = buildPayslipInputs({ employeeCategory: "regular", defaults: null, frequency: "monthly", half: 0 });
+  assert.equal(first.pera, 2000);
+  assert.equal(second.pera, 0);
+  assert.equal(month.pera, 2000);
+  const custom = { monthlyAmount: 3000, categories: ["regular"] };
+  assert.equal(buildSemiMonthlyInputs({ employeeCategory: "regular", defaults: null, pera: custom, half: 1 }).pera, 3000);
+  assert.equal(buildSemiMonthlyInputs({ employeeCategory: "cos", defaults: null, pera: custom, half: 1 }).pera, 0);
+  assert.equal(buildSemiMonthlyInputs({ employeeCategory: "job_order", defaults: null, half: 1 }).pera, 0);
+
+  // Legacy payslips (PERA inside the allowance) still lose only their old
+  // even PERA share from the carried allowance, whichever half it is.
+  const legacy = { employeeCategory: "regular", payFrequency: "semi_monthly", allowance: 1500, pera: null };
+  assert.equal(buildSemiMonthlyInputs({ employeeCategory: "regular", defaults: legacy, half: 1 }).allowance, 500);
+  assert.equal(buildSemiMonthlyInputs({ employeeCategory: "regular", defaults: legacy, half: 2 }).allowance, 500);
+});
+
 test("sanitizeBatchOverrides keeps known, valid fields only", () => {
   const { overrides, errors } = sanitizeBatchOverrides({
     allowance: "1000.456", overtimeHours: 4, deductedDays: 2, remarks: "  LWOP  ", hacker: 1, netSalary: 99999, autoGovernmentDeductions: "true"

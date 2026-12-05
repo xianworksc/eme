@@ -5,11 +5,12 @@
 // contributions. Offices that still pay twice a month can prepare the
 // 1st–15th (half 1) and 16th–last day (half 2) instead: regular and COS staff
 // then receive half of the monthly basic each period, contributions and tax
-// are split evenly between the halves and PERA is paid half per period. Job
+// are split evenly between the halves and the month's PERA is paid in full
+// with the first half (none on the second). Job
 // order pay is always the daily rate × days worked in the period.
 
 import { sumDeductionItems } from "./payslipDeductions.js";
-import { DEFAULT_PAYSLIP_SETTINGS, peraForPeriod } from "./organizationSettings.js";
+import { DEFAULT_PAYSLIP_SETTINGS, peraForHalf, peraForPeriod } from "./organizationSettings.js";
 
 // Default PERA (₱2,000 a month for regular employees); admins change it in
 // Settings → Payslip.
@@ -117,9 +118,11 @@ export const toSemiMonthlyAmount = (value, sourceFrequency) => toPeriodAmount(va
  * `defaults` is the result of resolvePayslipDefaults (last payslip or
  * legacy profile) or null; `pera` is the admin's PERA setting
  * ({ monthlyAmount, categories }); `frequency` is the pay period's
- * ("monthly" or "semi_monthly").
+ * ("monthly" or "semi_monthly") and `half` its half (0 whole month, 1 first,
+ * 2 second). PERA is paid in full with the first half and not on the second;
+ * half-month callers that pass no half get the older even split.
  */
-export const buildPayslipInputs = ({ employeeCategory, defaults, pera = DEFAULT_PERA, frequency = "monthly" }) => {
+export const buildPayslipInputs = ({ employeeCategory, defaults, pera = DEFAULT_PERA, frequency = "monthly", half }) => {
   const category = ["regular", "cos", "job_order"].includes(employeeCategory) ? employeeCategory : "regular";
   const sameCategory = Boolean(defaults) && String(defaults.employeeCategory || "").toLowerCase() === category;
   const sourceFrequency = defaults?.payFrequency || "monthly";
@@ -127,14 +130,17 @@ export const buildPayslipInputs = ({ employeeCategory, defaults, pera = DEFAULT_
   // Loans on the last payslip come from the standing deductions again; only
   // its one-time "other" amount carries over.
   const carriedItems = defaults ? toPeriodAmount(sumDeductionItems(defaults.deductionItems), sourceFrequency, frequency) : 0;
-  const peraAmount = peraForPeriod(pera, category, frequency === "semi_monthly" ? 0.5 : 1);
+  const evenShare = peraForPeriod(pera, category, frequency === "semi_monthly" ? 0.5 : 1);
+  const peraAmount = frequency === "semi_monthly" && half === undefined
+    ? evenShare
+    : peraForHalf(pera, category, frequency === "semi_monthly" ? half : 0);
 
   // Other allowances (subsistence, laundry, …) carry over from the last
   // payslip. Payslips made before PERA had its own field kept PERA inside
-  // the allowance, so that share is taken out.
+  // the allowance (an even share per period then), so that share is taken out.
   let allowance = carry("allowance");
   if (defaults && (defaults.pera === null || defaults.pera === undefined)) {
-    allowance = Math.max(0, money(allowance - peraAmount));
+    allowance = Math.max(0, money(allowance - evenShare));
   }
 
   return {

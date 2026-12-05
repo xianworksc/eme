@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
-import { AlertCircle, CalendarHeart, Hourglass, Loader, Wallet } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { AlertCircle, CalendarHeart, CheckCircle2, Hourglass, Loader, Wallet } from "lucide-react";
 import AppShell from "../components/AppShell";
-import { fetchMyLeaves, fetchMyServiceCredits, formatDate, formatDateRange, formatDays, formatHours } from "../utils/serviceCredits";
+import WellnessApplyForm from "../components/WellnessApplyForm";
+import { cancelMyLeave, fetchMyLeaves, fetchMyServiceCredits, formatDate, formatDateRange, formatDays, formatHours } from "../utils/serviceCredits";
 
 const LEAVE_LABELS = {
   annual: "Vacation leave",
@@ -23,7 +24,8 @@ const rangeLabel = (start, end) => formatDateRange(start, end);
 /**
  * Employee self-service: the signed-in employee's wellness leave (CSC MC
  * No. 01, s. 2026), service credits available as CTO, and leave this year.
- * HR and admin record them; employees can only view.
+ * Employees apply for wellness leave here (pending until HR approves it) and
+ * can withdraw a pending application; HR records other leave.
  */
 export default function MyLeaveCredits() {
   const API = import.meta.env.VITE_API_URL;
@@ -35,19 +37,45 @@ export default function MyLeaveCredits() {
   const [leaves, setLeaves] = useState(null);
   const [credits, setCredits] = useState(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [withdrawing, setWithdrawing] = useState(null);
 
   useEffect(() => {
     localStorage.setItem("theme", isDarkMode ? "dark" : "light");
   }, [isDarkMode]);
 
+  const load = useCallback(() => Promise.all([fetchMyLeaves(API), fetchMyServiceCredits(API)])
+    .then(([leaveData, creditData]) => {
+      setLeaves(leaveData);
+      setCredits(creditData);
+    })
+    .catch((err) => setError(err.message || "Failed to load your leave credits.")), [API]);
+
   useEffect(() => {
-    Promise.all([fetchMyLeaves(API), fetchMyServiceCredits(API)])
-      .then(([leaveData, creditData]) => {
-        setLeaves(leaveData);
-        setCredits(creditData);
-      })
-      .catch((err) => setError(err.message || "Failed to load your leave credits."));
-  }, [API]);
+    load();
+  }, [load]);
+
+  const withdraw = async (leave) => {
+    if (!window.confirm(`Withdraw your ${(LEAVE_LABELS[leave.leaveType] || "leave").toLowerCase()} application for ${rangeLabel(String(leave.startDate).slice(0, 10), String(leave.endDate).slice(0, 10))}?`)) return;
+    setError("");
+    setNotice("");
+    setWithdrawing(leave.id);
+    try {
+      const data = await cancelMyLeave(API, leave.id);
+      setNotice(data.message);
+      await load();
+    } catch (err) {
+      setError(err.message || "Unable to withdraw the leave.");
+    } finally {
+      setWithdrawing(null);
+    }
+  };
+  const withdrawable = new Map((leaves?.leaves || []).filter((leave) => leave.selfFiled && leave.status === "pending").map((leave) => [leave.id, leave]));
+  const withdrawButton = (id) => withdrawable.has(id) && (
+    <button type="button" disabled={withdrawing === id} onClick={() => withdraw(withdrawable.get(id))} className={`rounded-lg border px-2 py-0.5 text-xs font-medium disabled:opacity-60 ${isDarkMode ? "border-slate-600 text-slate-200 hover:bg-slate-700" : "border-slate-300 text-slate-700 hover:bg-slate-100"}`}>
+      {withdrawing === id ? "Withdrawing…" : "Withdraw"}
+    </button>
+  );
 
   const strong = isDarkMode ? "text-white" : "text-slate-900";
   const muted = isDarkMode ? "text-slate-400" : "text-slate-500";
@@ -70,7 +98,7 @@ export default function MyLeaveCredits() {
       isDarkMode={isDarkMode}
       onToggleDarkMode={() => setIsDarkMode((prev) => !prev)}
       title="My Leave Credits"
-      subtitle="Your wellness leave, service credits and leave this year. HR records them; ask HR to file a leave."
+      subtitle="Your wellness leave, service credits and leave this year. Apply for wellness leave here; ask HR to file other leave."
       icon={Wallet}
     >
       <div className="space-y-5 p-5 md:p-6">
@@ -78,6 +106,12 @@ export default function MyLeaveCredits() {
           <div role="alert" className={`flex items-start gap-2 rounded-xl border p-3 text-sm ${isDarkMode ? "border-red-500/30 bg-red-500/10 text-red-200" : "border-red-200 bg-red-50 text-red-700"}`}>
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
             {error}
+          </div>
+        )}
+        {notice && (
+          <div role="status" className={`flex items-start gap-2 rounded-xl border p-3 text-sm ${isDarkMode ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}>
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+            {notice}
           </div>
         )}
         {!leaves && !error && (
@@ -106,8 +140,8 @@ export default function MyLeaveCredits() {
                   </p>
                   <ul className={`mt-3 list-disc space-y-0.5 pl-5 text-sm ${body}`}>
                     <li>For mental health care, physical wellness or a break from work. The reason stays confidential.</li>
-                    <li>Up to {leaves.rules.maxConsecutiveDays} days in a row, or separate days.</li>
-                    <li>File at least {leaves.rules.filingLeadDays} days ahead (emergencies: as soon as you return).</li>
+                    <li>At most {leaves.rules.maxConsecutiveDays} days per application, or separate days.</li>
+                    <li>Apply at least {leaves.rules.filingLeadDays} days before the leave. For an emergency, ask HR to record it when you return.</li>
                     <li>Unused days lapse on Dec 31 and cannot be converted to cash.</li>
                   </ul>
                   {wellness.leaves.length > 0 && (
@@ -115,10 +149,21 @@ export default function MyLeaveCredits() {
                       {wellness.leaves.map((leave) => (
                         <li key={leave.id} className="flex items-center justify-between gap-2 px-3 py-2">
                           <span className={body}>{rangeLabel(leave.startDate, leave.endDate)} · {formatDays(leave.days)}</span>
-                          {badge(leave.status)}
+                          <span className="flex items-center gap-2">{withdrawButton(leave.id)}{badge(leave.status)}</span>
                         </li>
                       ))}
                     </ul>
+                  )}
+                  {wellness.remaining > 0 ? (
+                    <WellnessApplyForm
+                      API={API}
+                      rules={leaves.rules}
+                      remaining={wellness.remaining}
+                      isDarkMode={isDarkMode}
+                      onApplied={(message) => { setError(""); setNotice(message); load(); }}
+                    />
+                  ) : (
+                    <p className={`mt-4 text-sm ${muted}`}>No wellness leave left to apply for in {wellness.year}.</p>
                   )}
                 </div>
               )}
@@ -182,9 +227,9 @@ export default function MyLeaveCredits() {
                   <li key={leave.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
                     <span className="min-w-0">
                       <span className={`font-medium ${strong}`}>{LEAVE_LABELS[leave.leaveType] || leave.leaveType}</span>
-                      <span className={muted}> · {rangeLabel(String(leave.startDate).slice(0, 10), String(leave.endDate).slice(0, 10))} · {leave.payType === "without_pay" ? "Without pay" : "With pay"}</span>
+                      <span className={muted}> · {rangeLabel(String(leave.startDate).slice(0, 10), String(leave.endDate).slice(0, 10))} · {leave.payType === "without_pay" ? "Without pay" : "With pay"}{leave.selfFiled ? " · applied by you" : ""}</span>
                     </span>
-                    {badge(leave.status)}
+                    <span className="flex items-center gap-2">{withdrawButton(leave.id)}{badge(leave.status)}</span>
                   </li>
                 ))}
               </ul>

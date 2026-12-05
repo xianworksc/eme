@@ -194,5 +194,35 @@ export const validateWellnessRequest = ({ leave, otherLeaves = [], schedule, emp
   return errors;
 };
 
+/** The earliest start date for wellness leave applied for on `filedOn` (5 days ahead). */
+export const earliestWellnessStart = (filedOn) => addDays(filedOn, WELLNESS_FILING_LEAD_DAYS);
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const longDate = (value) => {
+  const [year, month, day] = dateOnly(value).split("-").map(Number);
+  return `${MONTHS[month - 1]} ${day}, ${year}`;
+};
+
+/**
+ * Rules for wellness leave an employee applies for in their portal: at least
+ * 5 days before the leave starts, and at most 3 days per application.
+ * Returns a list of problems (empty = allowed).
+ */
+export const validateWellnessApplication = ({ leave, filedOn, schedule }) => {
+  const errors = [];
+  const start = dateOnly(leave.startDate);
+  const end = dateOnly(leave.endDate || start);
+  if (!isValidDate(start) || !isValidDate(end) || end < start) return ["Enter a valid date range."];
+  const earliest = earliestWellnessStart(filedOn);
+  if (start < earliest) {
+    errors.push(`Wellness leave must be applied for at least ${WELLNESS_FILING_LEAD_DAYS} days before it starts. If you apply today, the earliest start date is ${longDate(earliest)}.`);
+  }
+  const { days, dates } = wellnessDaysOf(leave, schedule);
+  if (dates.length > WELLNESS_MAX_CONSECUTIVE_DAYS || days > WELLNESS_MAX_CONSECUTIVE_DAYS) {
+    errors.push(`Wellness leave can be applied for at most ${WELLNESS_MAX_CONSECUTIVE_DAYS} days at a time; these dates have ${dates.length} workdays.`);
+  }
+  return errors;
+};
+
 /** True when a leave is filed less than 5 days before it starts (allowed, but HR should note the emergency). */
 export const isLateWellnessFiling = (startDate, filedOn) => Boolean(filedOn && dateOnly(startDate) < addDays(filedOn, WELLNESS_FILING_LEAD_DAYS));

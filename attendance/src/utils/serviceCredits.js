@@ -75,6 +75,8 @@ export const CHARGED_LEAVE_TYPES = ["annual", "sick", "emergency", "other"];
 export const chargesServiceCredits = ({ leaveType, payType }) => leaveType === "cto" || (CHARGED_LEAVE_TYPES.includes(leaveType) && payType !== "without_pay");
 export const checkLeaveCredits = (API, body) => request(API, "/api/leaves/credit-check", { method: "POST", body });
 export const fetchWellnessBalance = (API, userId, year) => request(API, `/api/leaves/wellness?${new URLSearchParams({ userId, ...(year ? { year } : {}) })}`);
+export const applyMyWellnessLeave = (API, body) => request(API, "/api/leaves/me/wellness", { method: "POST", body });
+export const cancelMyLeave = (API, id) => request(API, `/api/leaves/me/${id}`, { method: "DELETE" });
 export const fetchMyLeaves = (API, year) => request(API, `/api/leaves/me${year ? `?${new URLSearchParams({ year })}` : ""}`);
 export const fetchServiceCreditSettings = (API) => request(API, "/api/settings/service-credits");
 export const saveServiceCreditSettings = (API, body) => request(API, "/api/settings/service-credits", { method: "PUT", body });

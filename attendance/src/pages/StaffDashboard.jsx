@@ -169,6 +169,10 @@ export default function StaffDashboard() {
     if (notification.type === "payslip") {
       navigate("/my-payslips");
     }
+    // Leave decisions open the employee's leave page.
+    if (notification.type === "leave_decision") {
+      navigate("/my-leave-credits");
+    }
 
     if (notification.isRead) {
       return;

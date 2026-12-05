@@ -243,15 +243,17 @@ export const buildPayslipDocument = (payslips = [], { deductionTypes = DEFAULT_D
   const totalDeductions = round2(sum((record) => num(record.totalDeduction)) + lwop);
   const totalNet = sum((record) => num(record.netSalary));
 
-  // First/Second Half: the net pay of each semi-monthly payslip; a monthly
-  // payslip is split evenly (first half rounded down to the peso).
+  // First/Second Half: the net pay of each semi-monthly payslip. A monthly
+  // payslip's net is split evenly (first half rounded down to the peso)
+  // except PERA, which is paid in full with the first half.
   const semi = records.filter((record) => record.payFrequency === "semi_monthly");
   const monthly = records.filter((record) => record.payFrequency !== "semi_monthly");
   let firstHalf = null;
   let secondHalf = null;
   if (monthly.length) {
     const monthlyNet = round2(monthly.reduce((total, record) => total + num(record.netSalary), 0));
-    firstHalf = Math.floor(monthlyNet / 2);
+    const monthlyPera = Math.min(monthlyNet, round2(monthly.reduce((total, record) => total + num(record.pera), 0)));
+    firstHalf = round2(Math.floor((monthlyNet - monthlyPera) / 2) + monthlyPera);
     secondHalf = round2(monthlyNet - firstHalf);
   }
   const firstRecord = semi.find(isFirstHalf);

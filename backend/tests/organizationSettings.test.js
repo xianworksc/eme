@@ -5,6 +5,7 @@ import {
   DEFAULT_PAYSLIP_SETTINGS,
   normalizeOrganization,
   normalizePayslipSettings,
+  peraForHalf,
   peraForPeriod,
   validateOrganization,
   validatePayslipSettings
@@ -35,5 +36,9 @@ test("PERA per period follows the amount and eligible categories", () => {
   assert.equal(peraForPeriod(pera, "regular", 1), 2000);
   assert.equal(peraForPeriod(pera, "cos"), 0);
   assert.equal(peraForPeriod(pera, "job_order"), 0);
+  assert.equal(peraForHalf(pera, "regular", 0), 2000);
+  assert.equal(peraForHalf(pera, "regular", 1), 2000);
+  assert.equal(peraForHalf(pera, "regular", 2), 0);
+  assert.equal(peraForHalf(pera, "job_order", 1), 0);
   assert.equal(peraForPeriod({ monthlyAmount: 0, categories: ["regular"] }, "regular"), 0);
 });

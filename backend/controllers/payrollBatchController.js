@@ -149,7 +149,8 @@ const buildBatchRow = async ({
     employeeCategory: VALID_EMPLOYEE_CATEGORIES.includes(rawCategory) ? rawCategory : "regular",
     defaults,
     pera,
-    frequency: period.frequency
+    frequency: period.frequency,
+    half: period.half
   });
   const inputValues = inputs;
   const base = {

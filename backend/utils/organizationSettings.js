@@ -188,3 +188,12 @@ export const peraForPeriod = (pera, employeeCategory, periodShare = 0.5) => {
   if (!config.categories.includes(String(employeeCategory || "").toLowerCase())) return 0;
   return money(config.monthlyAmount * periodShare);
 };
+
+/**
+ * PERA payable for a pay period. The whole month of PERA is paid with the
+ * first half: half 0 (whole month) and half 1 (1st–15th) get the full monthly
+ * amount, half 2 (16th–end) gets none.
+ */
+export const peraForHalf = (pera, employeeCategory, half = 0) => (
+  Number(half) === 2 ? 0 : peraForPeriod(pera, employeeCategory, 1)
+);

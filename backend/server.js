@@ -16,6 +16,7 @@ import salaryGradeRoutes from "./routes/salaryGradeRoutes.js";
 import officialTimeRoutes from "./routes/officialTimeRoutes.js";
 import deductionSettingsRoutes from "./routes/deductionSettingsRoutes.js";
 import analyticsRoutes from "./routes/analyticsRoutes.js";
+import serviceCreditRoutes from "./routes/serviceCreditRoutes.js";
 import sequelize from "./config/database.js";
 
 dotenv.config();
@@ -98,6 +99,7 @@ app.use("/api/salary-grades", salaryGradeRoutes);
 app.use("/api/official-time", officialTimeRoutes);
 app.use("/api/deduction-settings", deductionSettingsRoutes);
 app.use("/api/analytics", analyticsRoutes);
+app.use("/api/service-credits", serviceCreditRoutes);
 
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {
@@ -315,6 +317,20 @@ const ensureUserEmploymentColumns = async () => {
   }
 };
 
+// Existing MySQL databases keep the old leave type ENUM after a safe sync;
+// add "cto" (compensatory time-off) to it.
+const ensureLeaveTypeEnum = async () => {
+  const queryInterface = sequelize.getQueryInterface();
+  const columns = await queryInterface.describeTable("LeaveRecords");
+  const type = String(columns.leaveType?.type || "");
+  if (/^ENUM/i.test(type) && !/'cto'/i.test(type)) {
+    await queryInterface.changeColumn("LeaveRecords", "leaveType", {
+      type: DataTypes.ENUM("annual", "sick", "emergency", "maternity", "paternity", "other", "cto"),
+      allowNull: false
+    });
+  }
+};
+
 const startServer = async () => {
   try {
     await sequelize.authenticate();
@@ -332,6 +348,7 @@ const startServer = async () => {
     await ensureSalaryRecordColumns();
     await ensureSalaryProfileColumns();
     await ensureUserEmploymentColumns();
+    await ensureLeaveTypeEnum();
 
     app.listen(PORT, () => {
       console.log("Server running on port", PORT);

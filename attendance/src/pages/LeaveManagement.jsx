@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { CalendarDays, Check, Clock3, LoaderCircle, LogOut, Menu, Plus, Search, Trash2, X } from "lucide-react";
 import { clearAuthSession, getAuthToken, getAuthUserFromToken } from "../utils/authSession";
 import SidebarBranding from "../components/SidebarBranding";
 import SidebarNav from "../components/SidebarNav";
+import { fetchServiceCredits, formatHours } from "../utils/serviceCredits";
 
 const LEAVE_TYPES = [
   ["annual", "Annual leave"], ["sick", "Sick leave"], ["emergency", "Emergency leave"],
-  ["maternity", "Maternity leave"], ["paternity", "Paternity leave"], ["other", "Other"]
+  ["maternity", "Maternity leave"], ["paternity", "Paternity leave"], ["cto", "Compensatory time-off (CTO)"], ["other", "Other"]
 ];
 
 const formatDate = (value) => {
@@ -36,6 +37,21 @@ export default function LeaveManagement() {
   const [form, setForm] = useState({
     userId: "", leaveType: "annual", status: "approved", payType: "with_pay", startDayFraction: 1, endDayFraction: 1, startDate: "", endDate: "", reason: ""
   });
+
+  // COC balance of the chosen employee while a CTO is being entered.
+  const [cocBalance, setCocBalance] = useState(null);
+  useEffect(() => {
+    if (form.leaveType !== "cto" || !form.userId) {
+      setCocBalance(null);
+      return undefined;
+    }
+    let cancelled = false;
+    setCocBalance({ loading: true });
+    fetchServiceCredits(API, form.userId)
+      .then((data) => { if (!cancelled) setCocBalance({ covered: data.employee.covered, balance: data.summary.balance, hoursPerDay: data.officialTime.hoursPerDay, expiring: data.summary.expiringThisYear }); })
+      .catch((err) => { if (!cancelled) setCocBalance({ error: err.message }); });
+    return () => { cancelled = true; };
+  }, [API, form.leaveType, form.userId]);
 
   const requestHeaders = useMemo(() => ({ Authorization: `Bearer ${token}`, "Content-Type": "application/json" }), [token]);
 
@@ -248,8 +264,21 @@ export default function LeaveManagement() {
             <form onSubmit={submitLeave} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
               <div className="mb-4"><h2 className="text-sm font-bold">Add leave record</h2><p className="text-sm text-slate-500">Approved records count as scheduled leave.</p></div>
               <label className="mb-3 block text-sm font-medium">Employee<select required value={form.userId} onChange={(event) => setForm({ ...form, userId: event.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"><option value="">Select employee</option>{employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.completeName || employee.CompleteName || employee.name || employee.email}</option>)}</select></label>
-              <label className="mb-3 block text-sm font-medium">Leave type<select value={form.leaveType} onChange={(event) => setForm({ ...form, leaveType: event.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5">{LEAVE_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-              <label className="mb-3 block text-sm font-medium">Pay classification<select value={form.payType} onChange={(event) => setForm({ ...form, payType: event.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"><option value="with_pay">With pay (uses leave credits)</option><option value="without_pay">Leave without pay</option></select></label>
+              <label className="mb-3 block text-sm font-medium">Leave type<select value={form.leaveType} onChange={(event) => setForm({ ...form, leaveType: event.target.value, ...(event.target.value === "cto" ? { payType: "with_pay" } : {}) })} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5">{LEAVE_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+              {form.leaveType === "cto" ? (
+                <div className="mb-3 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2.5 text-sm text-teal-900" role="status">
+                  <p className="font-medium">With full pay, from the COC balance</p>
+                  <p className="mt-0.5">
+                    {!cocBalance || cocBalance.loading ? "Checking COC balance…"
+                      : cocBalance.error ? cocBalance.error
+                      : !cocBalance.covered ? "This employee is not covered (job order / contract of service workers do not earn COC)."
+                      : `Balance: ${formatHours(cocBalance.balance)} (a whole day uses ${formatHours(cocBalance.hoursPerDay)}, a half day ${formatHours(cocBalance.hoursPerDay / 2)})${cocBalance.expiring > 0 ? ` · ${formatHours(cocBalance.expiring)} lapse on Dec 31` : ""}.`}
+                  </p>
+                  <p className="mt-0.5 text-xs">Half or whole days only, at most 5 consecutive workdays. <Link to="/service-credits" className="underline">Service Credits</Link></p>
+                </div>
+              ) : (
+                <label className="mb-3 block text-sm font-medium">Pay classification<select value={form.payType} onChange={(event) => setForm({ ...form, payType: event.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"><option value="with_pay">With pay (uses leave credits)</option><option value="without_pay">Leave without pay</option></select></label>
+              )}
               <div className="mb-3 grid grid-cols-2 gap-3"><label className="text-sm font-medium">Start day portion<select value={form.startDayFraction} onChange={(event) => setForm({ ...form, startDayFraction: Number(event.target.value) })} className="mt-1 w-full rounded-xl border border-slate-200 px-2 py-2.5"><option value={1}>Full day</option><option value={0.5}>Half day</option></select></label><label className="text-sm font-medium">End day portion<select value={form.endDayFraction} onChange={(event) => setForm({ ...form, endDayFraction: Number(event.target.value) })} className="mt-1 w-full rounded-xl border border-slate-200 px-2 py-2.5"><option value={1}>Full day</option><option value={0.5}>Half day</option></select></label></div>
               <div className="mb-3 grid grid-cols-2 gap-3"><label className="text-sm font-medium">Start date<input required type="date" value={form.startDate} onChange={(event) => setForm({ ...form, startDate: event.target.value })} className="mt-1 w-full min-w-0 rounded-xl border border-slate-200 px-2 py-2.5" /></label><label className="text-sm font-medium">End date<input required type="date" min={form.startDate || undefined} value={form.endDate} onChange={(event) => setForm({ ...form, endDate: event.target.value })} className="mt-1 w-full min-w-0 rounded-xl border border-slate-200 px-2 py-2.5" /></label></div>
               <label className="mb-3 block text-sm font-medium">Status<select value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"><option value="approved">Approved</option><option value="pending">Pending review</option><option value="rejected">Rejected</option></select></label>

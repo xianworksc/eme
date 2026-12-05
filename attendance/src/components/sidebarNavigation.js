@@ -4,6 +4,7 @@ import {
   CalendarClock,
   CalendarDays,
   Contact,
+  Hourglass,
   FileSpreadsheet,
   HandCoins,
   Layers,
@@ -36,6 +37,8 @@ const PAGES = {
   attendance: { label: "Attendance Records", to: "/attendance/records", icon: FileSpreadsheet, roles: ["admin", "hr"] },
   officialTime: { label: "Official Time", to: "/official-time", icon: CalendarClock, roles: ["admin", "hr"] },
   leaves: { label: "Leave Tracking", to: "/leaves", icon: CalendarDays, roles: ["admin", "hr"] },
+  // Compensatory overtime credits (COC) and their use as CTO.
+  serviceCredits: { label: "Service Credits (COC)", to: "/service-credits", icon: Hourglass, roles: ["admin", "hr"] },
   batchPayroll: { label: "Payroll", to: "/payroll/batch", icon: Layers, roles: ["admin", "hr", "accounting"] },
   loanDeductions: { label: "Loans & Deductions", to: "/payroll/deductions", icon: HandCoins, roles: ["admin", "hr", "accounting"] },
   accounting: { label: "Payroll & Accounting", to: "/accounting", icon: Wallet, roles: ["admin", "accounting"] },
@@ -79,7 +82,7 @@ const pageForRole = (page, role) => {
 const SECTIONS = [
   { id: "overview", label: null, items: ["adminDashboard", "staffDashboard", "myPayslips"] },
   { id: "people", label: "People", items: ["employees"] },
-  { id: "time", label: "Time & Attendance", items: ["attendance", "officialTime", "leaves", "forecasting"] },
+  { id: "time", label: "Time & Attendance", items: ["attendance", "officialTime", "leaves", "serviceCredits", "forecasting"] },
   { id: "payroll", label: "Payroll", items: ["batchPayroll", "loanDeductions", "accounting", "salaryGrades"] },
   { id: "system", label: "System", items: ["settings"] }
 ];

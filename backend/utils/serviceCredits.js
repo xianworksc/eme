@@ -38,6 +38,21 @@ export const COC_DAY_TYPES = Object.freeze({
   service_days: { label: "Service credits (date range)", multiplier: 1 }
 });
 export const SERVICE_CREDIT_MAX_RANGE_DAYS = 31;
+
+// How admin/HR enter service credits (Settings ▸ Service Credits), for the
+// whole organization. Entries saved the other way keep counting and are
+// edited in their own form.
+export const SERVICE_CREDIT_SETTINGS_KEY = "serviceCreditSettings";
+export const SERVICE_CREDIT_ENTRY_METHODS = Object.freeze({
+  date_range: "Date range (days): the dates earned, days counted automatically, and the details",
+  overtime_hours: "Overtime hours (COC): date, type of day, hours rendered (×1 or ×1.5) and office order, with DTR suggestions"
+});
+export const DEFAULT_SERVICE_CREDIT_SETTINGS = Object.freeze({ entryMethod: "date_range" });
+export const normalizeServiceCreditSettings = (raw) => ({
+  entryMethod: Object.hasOwn(SERVICE_CREDIT_ENTRY_METHODS, raw?.entryMethod) ? raw.entryMethod : DEFAULT_SERVICE_CREDIT_SETTINGS.entryMethod
+});
+/** Whether an entry was saved as a date range (otherwise as overtime hours). */
+export const isRangeEntry = (entry) => entry?.dayType === "service_days";
 export const COC_BEGINNING_BALANCE_MAX = 120;
 export const COC_COVERED_CATEGORIES = ["regular"];
 

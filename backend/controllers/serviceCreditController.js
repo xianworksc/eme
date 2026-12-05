@@ -6,6 +6,7 @@ import CompensatoryCredit from "../models/CompensatoryCredit.js";
 import { normalizeCampusValue } from "./accountingController.js";
 import { getOfficialTimeConfig, resolveUserOfficialTime } from "../utils/officialTimeService.js";
 import { describeOfficialTime } from "../utils/officialTime.js";
+import { getServiceCreditSettings } from "../utils/organizationSettingsService.js";
 import {
   COC_BALANCE_CAP,
   COC_DAY_TYPES,
@@ -15,6 +16,7 @@ import {
   cocCreditHours,
   hoursPerDayOf,
   isCocCovered,
+  isRangeEntry,
   sanitizeCocEntry,
   sanitizeServiceCreditRange,
   suggestCocFromAttendance,
@@ -173,7 +175,8 @@ export const listServiceCreditEmployees = async (req, res) => {
       };
     });
     res.set("Cache-Control", "no-store");
-    return res.json({ asOf, rules: RULES, office: scope.campus || "all", employees });
+    const { serviceCredits: settings } = await getServiceCreditSettings();
+    return res.json({ asOf, rules: RULES, entryMethod: settings.entryMethod, office: scope.campus || "all", employees });
   } catch (error) {
     return res.status(500).json({ message: error.message || "Failed to load service credits." });
   }
@@ -223,12 +226,22 @@ export const suggestServiceCredits = async (req, res) => {
         where: { employeeBiometricId: String(employee.employeeBiometricId).trim(), attendanceDate: { [Op.between]: [start, end] } },
         order: [["attendanceDate", "ASC"]]
       }),
-      CompensatoryCredit.findAll({ where: { userId: employee.id, workDate: { [Op.between]: [start, end] } }, attributes: ["workDate"] })
+      // Entries overlapping the month (a date range can start before it).
+      CompensatoryCredit.findAll({ where: { userId: employee.id, workDate: { [Op.lte]: end } }, attributes: ["workDate", "endDate"] })
     ]);
+    const recordedDates = [];
+    recorded.forEach((entry) => {
+      const from = String(entry.workDate).slice(0, 10);
+      const to = entry.endDate ? String(entry.endDate).slice(0, 10) : from;
+      if (to < start) return;
+      for (const cursor = new Date(`${from}T00:00:00.000Z`); cursor.toISOString().slice(0, 10) <= to; cursor.setUTCDate(cursor.getUTCDate() + 1)) {
+        recordedDates.push(cursor.toISOString().slice(0, 10));
+      }
+    });
     const suggestions = suggestCocFromAttendance({
       records: records.map((record) => record.toJSON()),
       schedule,
-      recordedDates: recorded.map((entry) => String(entry.workDate).slice(0, 10))
+      recordedDates
     }).map((item) => ({ ...item, creditHours: cocCreditHours(item.hoursRendered, item.dayType) }));
     res.set("Cache-Control", "no-store");
     return res.json({ month, officialTime: describeOfficialTime(schedule), suggestions });
@@ -245,9 +258,10 @@ const saveEntry = async (req, res, existing) => {
     return res.status(400).json({ message: "Only regular (permanent, temporary or casual) employees earn COC. Job order and contract of service workers are not covered by CSC-DBM JC No. 2, s. 2004." });
   }
   const schedule = resolveUserOfficialTime(employee, await getOfficialTimeConfig()).schedule;
-  // Service credits are entered as the date range earned (days computed,
-  // plus the details); hour-based COC entries are still accepted from the API.
-  const isRange = req.body?.endDate !== undefined || req.body?.startDate !== undefined || req.body?.dayType === "service_days";
+  // New entries follow Settings ▸ Service Credits (date range or overtime
+  // hours); an existing entry is edited the way it was saved.
+  const { serviceCredits: settings } = await getServiceCreditSettings();
+  const isRange = existing ? isRangeEntry(existing) : settings.entryMethod === "date_range";
   let value;
   if (isRange) {
     const range = sanitizeServiceCreditRange(req.body, { today: todayInManila() });
@@ -263,6 +277,7 @@ const saveEntry = async (req, res, existing) => {
     };
   } else {
     const single = sanitizeCocEntry(req.body, { today: todayInManila() });
+    if (single.value.dayType === "service_days") single.errors.push("Choose the type of day (workday, weekend/day off or holiday).");
     if (single.errors.length) return res.status(400).json({ message: single.errors.join(" "), errors: single.errors });
     value = { ...single.value, endDate: null, days: null };
   }
@@ -295,7 +310,9 @@ const saveEntry = async (req, res, existing) => {
   const amount = (hours) => (isRange ? `${Number((hours / perDay).toFixed(2))} day(s) (${hours} h)` : `${hours} COC hours`);
   const message = lot && lot.forfeited > 0
     ? `Saved. ${amount(lot.granted)} of ${amount(lot.credit)} granted; ${amount(lot.forfeited)} forfeited: ${lot.forfeitReason}`
-    : `Saved. ${amount(lot ? lot.granted : value.hoursRendered)} of service credits added.`;
+    : isRange
+      ? `Saved: ${amount(lot ? lot.granted : value.hoursRendered)} of service credits.`
+      : `Saved: ${amount(lot ? lot.granted : value.hoursRendered)} earned.`;
   return res.status(existing ? 200 : 201).json({ message, entry: serializeEntry(entry), rules: RULES, ...credits });
 };
 

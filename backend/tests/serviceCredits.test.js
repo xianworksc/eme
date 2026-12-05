@@ -15,7 +15,9 @@ import {
   suggestedDayType,
   validateCtoRequest,
   sanitizeServiceCreditRange,
-  serviceDaysBetween
+  serviceDaysBetween,
+  normalizeServiceCreditSettings,
+  isRangeEntry
 } from "../utils/serviceCredits.js";
 import { OFFICIAL_TIME_PRESETS } from "../utils/officialTime.js";
 
@@ -146,4 +148,12 @@ test("service credits by date range: days are computed and details are required"
   assert.equal(ledger.lots[0].granted, 16);
   assert.equal(ledger.lots[0].endDate, "2026-11-08");
   assert.equal(ledger.lots[0].days, 2);
+});
+
+test("the service credit entry method setting defaults to date range", () => {
+  assert.deepEqual(normalizeServiceCreditSettings(null), { entryMethod: "date_range" });
+  assert.deepEqual(normalizeServiceCreditSettings({ entryMethod: "overtime_hours" }), { entryMethod: "overtime_hours" });
+  assert.deepEqual(normalizeServiceCreditSettings({ entryMethod: "toString" }), { entryMethod: "date_range" });
+  assert.equal(isRangeEntry({ dayType: "service_days" }), true);
+  assert.equal(isRangeEntry({ dayType: "rest_day" }), false);
 });

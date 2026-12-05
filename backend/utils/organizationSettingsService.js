@@ -5,6 +5,7 @@ import {
   normalizeOrganization,
   normalizePayslipSettings
 } from "./organizationSettings.js";
+import { SERVICE_CREDIT_SETTINGS_KEY, normalizeServiceCreditSettings } from "./serviceCredits.js";
 
 const parse = (value) => {
   try {
@@ -62,4 +63,16 @@ export const savePayslipSettings = async (changes, userId) => {
   });
   await writeSetting(PAYSLIP_SETTINGS_KEY, next, userId);
   return getPayslipSettings();
+};
+
+/** Service credit settings: how admin/HR enter service credits. */
+export const getServiceCreditSettings = async () => {
+  const { stored, row } = await readSetting(SERVICE_CREDIT_SETTINGS_KEY);
+  return { serviceCredits: normalizeServiceCreditSettings(stored), customized: Boolean(stored), updatedAt: row?.updatedAt || null };
+};
+
+export const saveServiceCreditSettings = async (changes, userId) => {
+  const { serviceCredits } = await getServiceCreditSettings();
+  await writeSetting(SERVICE_CREDIT_SETTINGS_KEY, normalizeServiceCreditSettings({ ...serviceCredits, ...changes }), userId);
+  return getServiceCreditSettings();
 };

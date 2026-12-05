@@ -1,10 +1,13 @@
 import express from "express";
 import auth from "../middleware/authMiddleware.js";
 import adminOnly from "../middleware/adminOnly.js";
+import adminOrHrOnly from "../middleware/adminOrHrOnly.js";
 import { uploadBrandingImage } from "../middleware/upload.js";
 import {
   getOrganization,
   getPayslipSettingsHandler,
+  getServiceCreditSettingsHandler,
+  updateServiceCreditSettingsHandler,
   getUiTheme,
   updateOrganization,
   updatePayslipSettingsHandler,
@@ -26,6 +29,10 @@ router.get("/payslip", auth, getPayslipSettingsHandler);
 router.put("/payslip", auth, adminOnly, updatePayslipSettingsHandler);
 
 // Logo / second logo / signature images.
+// How service credits are entered (date range or overtime hours).
+router.get("/service-credits", auth, getServiceCreditSettingsHandler);
+router.put("/service-credits", auth, adminOrHrOnly, updateServiceCreditSettingsHandler);
+
 router.post("/images/:slot", auth, adminOnly, uploadBrandingImage.single("image"), uploadBrandingImageHandler);
 
 export default router;

@@ -7,8 +7,11 @@ import {
   getOrganizationSettings,
   getPayslipSettings,
   saveOrganizationSettings,
-  savePayslipSettings
+  savePayslipSettings,
+  getServiceCreditSettings,
+  saveServiceCreditSettings
 } from "../utils/organizationSettingsService.js";
+import { SERVICE_CREDIT_ENTRY_METHODS } from "../utils/serviceCredits.js";
 
 export const UI_THEME_KEY = "uiTheme";
 export const UI_THEMES = ["default", "adminlte"];
@@ -171,5 +174,28 @@ export const uploadBrandingImageHandler = async (req, res) => {
   } catch (err) {
     removeBrandingFile(url);
     return res.status(500).json({ message: "Failed to save the image.", error: err.message });
+  }
+};
+
+/** GET /api/settings/service-credits (any signed-in user). */
+export const getServiceCreditSettingsHandler = async (req, res) => {
+  try {
+    return res.json({ ...(await getServiceCreditSettings()), entryMethods: SERVICE_CREDIT_ENTRY_METHODS });
+  } catch (err) {
+    return res.status(500).json({ message: "Failed to load service credit settings.", error: err.message });
+  }
+};
+
+/** PUT /api/settings/service-credits { entryMethod } (admin or HR). */
+export const updateServiceCreditSettingsHandler = async (req, res) => {
+  try {
+    const entryMethod = String(req.body?.entryMethod || "");
+    if (!Object.hasOwn(SERVICE_CREDIT_ENTRY_METHODS, entryMethod)) {
+      return res.status(400).json({ message: "Choose how service credits are entered: date range or overtime hours." });
+    }
+    const saved = await saveServiceCreditSettings({ entryMethod }, req.user?.id);
+    return res.json({ message: "Service credit settings saved.", ...saved, entryMethods: SERVICE_CREDIT_ENTRY_METHODS });
+  } catch (err) {
+    return res.status(500).json({ message: "Failed to save service credit settings.", error: err.message });
   }
 };

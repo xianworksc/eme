@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertCircle, CheckCircle2, Hourglass, Info, Loader, Pencil, Plus, Printer, Search, Trash2, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, FileSearch, Hourglass, Info, Loader, Pencil, Plus, Printer, Search, Trash2, X } from "lucide-react";
 import AppShell from "../components/AppShell";
 import { getAuthUserFromToken } from "../utils/authSession";
 import { DEPARTMENTS, formatDepartmentLabel } from "../utils/departments";
@@ -8,8 +8,10 @@ import { useOrganization } from "../utils/organization";
 import { CATEGORY_LABELS, printPayslip } from "../utils/payroll";
 import {
   DAY_TYPE_LABELS,
+  DAY_TYPE_MULTIPLIERS,
   createCocEntry,
   deleteCocEntry,
+  fetchCocSuggestions,
   fetchServiceCreditEmployees,
   fetchServiceCredits,
   formatDate,
@@ -37,7 +39,25 @@ const daysBetween = (start, end) => {
 };
 const rangeLabel = (start, end) => formatDateRange(start, end);
 
-const emptyForm = () => ({ id: null, startDate: "", endDate: "", details: "" });
+const previousMonth = () => {
+  const now = new Date();
+  const date = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+};
+const weekdayOf = (value) => {
+  const [year, month, day] = String(value).split("-").map(Number);
+  return new Date(year, month - 1, day).getDay();
+};
+// Day types offered in the overtime-hours form.
+const HOURS_DAY_TYPES = ["workday", "rest_day", "holiday"];
+
+// mode "range": dates earned + details (days computed).
+// mode "hours": overtime date, type of day, hours rendered and office order.
+const emptyForm = (mode = "range") => ({
+  mode, id: null,
+  startDate: "", endDate: "", details: "",
+  workDate: "", dayType: "workday", hoursRendered: "", authority: "", activity: "", dayTypeTouched: false
+});
 
 /**
  * Service credits of government employees: Compensatory Overtime Credits
@@ -66,6 +86,9 @@ export default function ServiceCredits() {
   const [form, setForm] = useState(null);
   const [saving, setSaving] = useState(false);
   const [certificateMonth, setCertificateMonth] = useState(null);
+  const [dtrMonth, setDtrMonth] = useState(previousMonth());
+  const [suggestions, setSuggestions] = useState(null);
+  const [loadingSuggestions, setLoadingSuggestions] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -103,6 +126,7 @@ export default function ServiceCredits() {
     setSelectedId(id);
     setDetail(null);
     setForm(null);
+    setSuggestions(null);
     setNotice("");
     setError("");
     loadDetail(id);
@@ -115,34 +139,53 @@ export default function ServiceCredits() {
   }, [employees, search]);
   const rules = list?.rules || detail?.rules || { monthlyCap: 40, balanceCap: 120, ctoMaxConsecutiveDays: 5 };
   const hoursPerDay = detail?.officialTime?.hoursPerDay || 8;
+  // Settings ▸ Service Credits: how new service credits are entered.
+  const entryMethod = list?.entryMethod || "date_range";
+  const workDays = detail?.officialTime?.workDays || [1, 2, 3, 4, 5];
+  const dayTypeFor = (date) => (date && !workDays.includes(weekdayOf(date)) ? "rest_day" : "workday");
 
   const setFormField = (field, value) => setForm((current) => {
     const next = { ...current, [field]: value };
     // A one-day service only needs the first date; keep the end on or after it.
     if (field === "startDate" && (!current.endDate || current.endDate < value)) next.endDate = value;
+    if (field === "dayType") next.dayTypeTouched = true;
+    // Weekend / day off follows the employee's official time unless HR chose
+    // the type themselves (e.g. a holiday).
+    if (field === "workDate" && !current.dayTypeTouched) next.dayType = dayTypeFor(value);
     return next;
   });
 
   const startForm = (values = {}) => {
     setNotice("");
     setError("");
-    setForm({ ...emptyForm(), ...values });
+    setForm({ ...emptyForm(values.mode || (entryMethod === "overtime_hours" ? "hours" : "range")), ...values });
   };
 
   const handleSave = async (event) => {
     event.preventDefault();
     setError("");
     setNotice("");
-    if (!form.startDate || !form.endDate) return setError("Enter the dates the service credits were earned.");
-    if (form.endDate < form.startDate) return setError("The end date cannot be before the start date.");
-    if (!form.details.trim()) return setError("Enter the details of the service.");
+    let body;
+    if (form.mode === "hours") {
+      if (!form.workDate) return setError("Enter the date the overtime was rendered.");
+      if (!(Number(form.hoursRendered) > 0)) return setError("Enter the hours of overtime rendered.");
+      if (!form.authority.trim()) return setError("Enter the office order or authority for the overtime.");
+      body = { workDate: form.workDate, dayType: form.dayType, hoursRendered: Number(form.hoursRendered), authority: form.authority, activity: form.activity };
+    } else {
+      if (!form.startDate || !form.endDate) return setError("Enter the dates the service credits were earned.");
+      if (form.endDate < form.startDate) return setError("The end date cannot be before the start date.");
+      if (!form.details.trim()) return setError("Enter the details of the service.");
+      body = { startDate: form.startDate, endDate: form.endDate, details: form.details };
+    }
     setSaving(true);
-    const body = { startDate: form.startDate, endDate: form.endDate, details: form.details };
     try {
       const data = form.id ? await updateCocEntry(API, form.id, body) : await createCocEntry(API, { ...body, userId: selectedId });
       setDetail(data);
       setNotice(data.message);
       setForm(null);
+      const savedFrom = body.workDate || body.startDate;
+      const savedTo = body.endDate || body.workDate;
+      setSuggestions((current) => current && { ...current, suggestions: current.suggestions.filter((item) => item.workDate < savedFrom || item.workDate > savedTo) });
       loadList();
     } catch (err) {
       setError(err.message || "Failed to save.");
@@ -167,6 +210,18 @@ export default function ServiceCredits() {
   };
 
 
+  const checkDtr = async () => {
+    setError("");
+    setLoadingSuggestions(true);
+    try {
+      setSuggestions(await fetchCocSuggestions(API, selectedId, dtrMonth));
+    } catch (err) {
+      setError(err.message || "Failed to read the DTR.");
+    } finally {
+      setLoadingSuggestions(false);
+    }
+  };
+
   const strong = isDarkMode ? "text-white" : "text-slate-900";
   const muted = isDarkMode ? "text-slate-400" : "text-slate-500";
   const body = isDarkMode ? "text-slate-300" : "text-slate-700";
@@ -183,6 +238,7 @@ export default function ServiceCredits() {
   const lots = detail?.lots || [];
   const usages = detail?.usages || [];
   const formDays = form ? daysBetween(form.startDate, form.endDate) : 0;
+  const previewCredit = form ? round2((Number(form.hoursRendered) || 0) * (DAY_TYPE_MULTIPLIERS[form.dayType] ?? 1)) : 0;
   // The monthly certificate lists overtime earned that month, not carried-over balances.
   const earnedLots = lots.filter((lot) => !lot.carriedOver);
   const lotMonths = [...new Set(earnedLots.map((lot) => lot.workDate.slice(0, 7)))].sort().reverse();
@@ -203,7 +259,11 @@ export default function ServiceCredits() {
           <div className={body}>
             <p className={`font-semibold ${strong}`}>How service credits work (CSC-DBM Joint Circular No. 2, s. 2004, as amended by JC 2-A, s. 2005)</p>
             <ol className="mt-1 list-decimal space-y-0.5 pl-5">
-              <li>Enter the <strong>dates the service credits were earned</strong> and the details of the service (activity, office order). Each day in the range is <strong>1 day of credit</strong>, counted automatically.</li>
+              {entryMethod === "overtime_hours" ? (
+                <li>Overtime authorized by an office order earns COC: <strong>1 hour per hour</strong> on workdays, <strong>1.5 hours per hour</strong> on weekends, holidays and days off.</li>
+              ) : (
+                <li>Enter the <strong>dates the service credits were earned</strong> and the details of the service (activity, office order). Each day in the range is <strong>1 day of credit</strong>, counted automatically.</li>
+              )}
               <li>At most <strong>{rules.monthlyCap} hours</strong> can be earned in a month and the balance can never be more than <strong>{rules.balanceCap} hours</strong>. Any COC above that is forfeited.</li>
               <li>
                 COC is used as <strong>CTO</strong> (time-off with full pay) in half or whole days, up to {rules.ctoMaxConsecutiveDays} consecutive workdays. Record it in <Link to="/leaves" className="font-medium underline">Leave Tracking</Link> as &quot;Compensatory time-off (CTO)&quot;. Payroll then counts those days as paid.
@@ -211,6 +271,10 @@ export default function ServiceCredits() {
               <li>COC must be used by the end of the year after it was earned, or it lapses. It cannot be converted to cash, added to vacation/sick leave, or used to cover tardiness or undertime.</li>
             </ol>
             <p className={`mt-1 text-xs ${muted}`}>Covers regular (permanent, temporary and casual) employees only. Job order and contract of service workers do not earn COC.</p>
+            <p className={`mt-1 text-xs ${muted}`}>
+              Entry method: <strong className={body}>{entryMethod === "overtime_hours" ? "Overtime hours (COC)" : "Date range (days)"}</strong> ·{" "}
+              <Link to="/settings/service-credits" className="font-medium underline">Change in Settings</Link>
+            </p>
           </div>
         </section>
 
@@ -339,7 +403,50 @@ export default function ServiceCredits() {
                       </p>
                     )}
 
-                    {form && (
+                    {form && (form.mode === "hours" ? (
+                      <form onSubmit={handleSave} className={`space-y-4 border-b p-5 ${rule} ${isDarkMode ? "bg-slate-900/40" : "bg-slate-50"}`} aria-label={form.id ? "Edit COC" : "Add service credits (overtime hours)"}>
+                        <div className="flex items-center justify-between">
+                          <h3 className={`font-semibold ${strong}`}>{form.id ? "Edit service credits (overtime hours)" : "Add service credits (overtime hours)"}</h3>
+                          <button type="button" className={`rounded-md p-1 ${muted} hover:bg-slate-500/10`} onClick={() => setForm(null)} aria-label="Close form"><X className="h-4 w-4" /></button>
+                        </div>
+                        <div className="grid gap-4 md:grid-cols-3">
+                          <label className="block">
+                            <span className={labelClass}>Date of overtime</span>
+                            <input type="date" className={inputClass} value={form.workDate} max={localToday()} onChange={(event) => setFormField("workDate", event.target.value)} required />
+                          </label>
+                          <label className="block">
+                            <span className={labelClass}>Type of day</span>
+                            <select className={inputClass} value={form.dayType} onChange={(event) => setFormField("dayType", event.target.value)}>
+                              {[...new Set([...HOURS_DAY_TYPES, form.dayType])].map((id) => <option key={id} value={id}>{DAY_TYPE_LABELS[id] || id} · ×{DAY_TYPE_MULTIPLIERS[id] ?? 1}</option>)}
+                            </select>
+                          </label>
+                          <label className="block">
+                            <span className={labelClass}>Overtime hours rendered</span>
+                            <input type="number" min="0.25" max="24" step="0.25" className={inputClass} value={form.hoursRendered} onChange={(event) => setFormField("hoursRendered", event.target.value)} placeholder="e.g. 3" required />
+                          </label>
+                          <label className="block md:col-span-1">
+                            <span className={labelClass}>Office order / authority</span>
+                            <input className={inputClass} value={form.authority} maxLength={120} onChange={(event) => setFormField("authority", event.target.value)} placeholder="e.g. OO No. 2026-114" required />
+                          </label>
+                          <label className="block md:col-span-2">
+                            <span className={labelClass}>Activity (optional)</span>
+                            <input className={inputClass} value={form.activity} maxLength={500} onChange={(event) => setFormField("activity", event.target.value)} placeholder="e.g. Typhoon relief operations" />
+                          </label>
+                        </div>
+                        <p className={`text-sm ${body}`}>
+                          {form.hoursRendered ? (
+                            <>= <strong className={strong}>{formatHours(previewCredit)}</strong> of COC ({form.hoursRendered} h × {DAY_TYPE_MULTIPLIERS[form.dayType]}). </>
+                          ) : null}
+                          <span className={muted}>Anything above {rules.monthlyCap} h this month or a {rules.balanceCap} h balance is forfeited.</span>
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <button type="submit" className={primaryButton} disabled={saving}>
+                            {saving ? <Loader className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} {form.id ? "Save changes" : "Add service credits"}
+                          </button>
+                          <button type="button" className={secondaryButton} onClick={() => setForm(null)}>Cancel</button>
+                        </div>
+                      </form>
+                    ) : (
                       <form onSubmit={handleSave} className={`space-y-4 border-b p-5 ${rule} ${isDarkMode ? "bg-slate-900/40" : "bg-slate-50"}`} aria-label={form.id ? "Edit service credits" : "Add service credits"}>
                         <div className="flex items-center justify-between">
                           <h3 className={`font-semibold ${strong}`}>{form.id ? "Edit service credits" : "Add service credits"}</h3>
@@ -377,6 +484,44 @@ export default function ServiceCredits() {
                           <button type="button" className={secondaryButton} onClick={() => setForm(null)}>Cancel</button>
                         </div>
                       </form>
+                    ))}
+
+                    {entryMethod === "overtime_hours" && (
+                      <div className={`space-y-3 border-b p-5 ${rule}`}>
+                        <div className="flex flex-wrap items-end gap-3">
+                          <div className="min-w-0 flex-1">
+                            <h3 className={`font-semibold ${strong}`}>Find overtime in the DTR</h3>
+                            <p className={`text-xs ${muted}`}>Lists rest-day work and time after official time in the uploaded attendance. Record only overtime that had an office order.</p>
+                          </div>
+                          <label className="block">
+                            <span className={labelClass}>Month</span>
+                            <input type="month" className={inputClass} value={dtrMonth} max={localToday().slice(0, 7)} onChange={(event) => event.target.value && setDtrMonth(event.target.value)} />
+                          </label>
+                          <button type="button" className={secondaryButton} onClick={checkDtr} disabled={loadingSuggestions}>
+                            {loadingSuggestions ? <Loader className="h-4 w-4 animate-spin" /> : <FileSearch className="h-4 w-4" />} Check DTR
+                          </button>
+                        </div>
+                        {suggestions && (
+                          suggestions.suggestions.length === 0 ? (
+                            <p className={`text-sm ${muted}`}>{suggestions.message || `No overtime found in the ${monthLabel(suggestions.month)} DTR that isn't recorded yet.`}</p>
+                          ) : (
+                            <ul className={`divide-y rounded-lg border text-sm ${rule} ${isDarkMode ? "divide-slate-700" : "divide-slate-200"}`}>
+                              {suggestions.suggestions.map((item) => (
+                                <li key={item.workDate} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                                  <span className="min-w-0">
+                                    <span className={`font-medium ${strong}`}>{formatDate(item.workDate, { weekday: "short", month: "short", day: "numeric" })}</span>
+                                    <span className={muted}> · {item.arrival || "?"}–{item.departure || "?"} · {item.note}</span>
+                                    <span className={`block text-xs ${muted}`}>{formatHours(item.hoursRendered)} {item.dayType === "workday" ? "overtime" : "on a rest day"} → {formatHours(item.creditHours)} COC</span>
+                                  </span>
+                                  <button type="button" className={secondaryButton} onClick={() => startForm({ mode: "hours", workDate: item.workDate, dayType: item.dayType, hoursRendered: String(item.hoursRendered), dayTypeTouched: true })}>
+                                    Use
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          )
+                        )}
+                      </div>
                     )}
 
                     {/* COC ledger */}
@@ -400,7 +545,7 @@ export default function ServiceCredits() {
                           <thead>
                             <tr className={`border-b text-left text-xs uppercase tracking-wide ${muted} ${rule}`}>
                               <th className="py-2 pr-3">Date</th>
-                              <th className="px-3 py-2 text-right">Days</th>
+                              <th className="px-3 py-2 text-right">Rendered</th>
                               <th className="px-3 py-2 text-right">Credit</th>
                               <th className="px-3 py-2 text-right">Used</th>
                               <th className="px-3 py-2 text-right">Left</th>
@@ -430,7 +575,9 @@ export default function ServiceCredits() {
                                 </td>
                                 <td className="px-3 py-2.5">
                                   <div className="flex justify-end gap-1">
-                                    <button type="button" className={`rounded-md p-1.5 ${muted} hover:bg-slate-500/10`} onClick={() => startForm({ id: lot.id, startDate: lot.workDate, endDate: lot.endDate || lot.workDate, details: [lot.authority, lot.activity].filter(Boolean).join(" · ") })} aria-label={`Edit service credits of ${lot.workDate}`}><Pencil className="h-4 w-4" /></button>
+                                    <button type="button" className={`rounded-md p-1.5 ${muted} hover:bg-slate-500/10`} onClick={() => startForm(lot.dayType === "service_days"
+                                      ? { mode: "range", id: lot.id, startDate: lot.workDate, endDate: lot.endDate || lot.workDate, details: [lot.authority, lot.activity].filter(Boolean).join(" · ") }
+                                      : { mode: "hours", id: lot.id, workDate: lot.workDate, dayType: lot.dayType, hoursRendered: String(lot.hoursRendered), authority: lot.authority, activity: lot.activity, dayTypeTouched: true })} aria-label={`Edit service credits of ${lot.workDate}`}><Pencil className="h-4 w-4" /></button>
                                     <button type="button" className="rounded-md p-1.5 text-red-600 hover:bg-red-500/10" onClick={() => handleDelete(lot)} aria-label={`Delete service credits of ${lot.workDate}`}><Trash2 className="h-4 w-4" /></button>
                                   </div>
                                 </td>

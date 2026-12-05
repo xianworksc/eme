@@ -89,27 +89,141 @@ export const changedOverrides = (edits = {}, suggested = {}) => Object.entries(e
   return result;
 }, {});
 
-/** Rows of a payslip for display/printing. */
-export const payslipLines = (payslip) => {
-  const p = payslip || {};
-  const n = (value) => Number(value || 0);
-  const breakdown = p.deductionBreakdown || {};
-  const earnings = [
-    { label: "Basic pay", amount: n(p.basicSalary) },
-    { label: p.employeeCategory === "regular" ? "PERA / allowance" : "Allowance", amount: n(p.allowance) },
-    { label: `Overtime (${n(p.overtimeHours)} h)`, amount: n(p.overtimePay) }
-  ].filter((line, index) => index === 0 || line.amount > 0);
-  const taxLabel = breakdown.tax?.mode === "ewt_pt" ? "Withholding tax (EWT + percentage tax)"
-    : breakdown.tax?.mode === "pt_only" ? "Percentage tax" : "Withholding tax";
+const MONTH_NAMES = MONTHS;
+const round2 = (value) => Math.round((Number(value) || 0) * 100) / 100;
+const num = (value) => Number(value || 0);
+
+/** "33,947.00", or "-" for zero (as on the printed payslip). */
+export const formatPayslipAmount = (value) => {
+  const amount = round2(value);
+  if (!amount) return "-";
+  return amount.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+};
+
+/** "November 1-30, 2026" (or a cross-month range). */
+export const formatPayslipPeriod = (start, end) => {
+  const a = String(start || "").slice(0, 10).split("-");
+  const b = String(end || "").slice(0, 10).split("-");
+  if (a.length !== 3 || b.length !== 3) return formatPeriod(start, end);
+  const monthA = MONTH_NAMES[Number(a[1]) - 1];
+  if (a[0] === b[0] && a[1] === b[1]) return `${monthA} ${Number(a[2])}-${Number(b[2])}, ${a[0]}`;
+  return `${monthA} ${Number(a[2])}, ${a[0]} - ${MONTH_NAMES[Number(b[1]) - 1]} ${Number(b[2])}, ${b[0]}`;
+};
+
+/** Month key ("2026-11") of a payslip, used to combine the two halves. */
+export const payslipMonthKey = (payslip) => String(payslip?.payPeriodStart || "").slice(0, 7);
+
+export const formatMonthKey = (key) => {
+  const [year, month] = String(key || "").split("-");
+  return MONTH_NAMES[Number(month) - 1] ? `${MONTH_NAMES[Number(month) - 1]} ${year}` : key;
+};
+
+const isFirstHalf = (record) => Number(String(record.payPeriodStart || "").slice(8, 10)) <= 15;
+
+// Pay before absences/LWOP: the payslip shows the full basic salary and the
+// LWOP/undertime amount as a deduction, like the printed payroll.
+const fullBasicOf = (record) => {
+  const basic = num(record.basicSalary);
+  if (record.employeeCategory === "job_order" || !(num(record.salaryGradeAmount) > 0)) return basic;
+  const share = record.payFrequency === "semi_monthly" ? 0.5 : 1;
+  return Math.max(basic, round2(num(record.salaryGradeAmount) * share));
+};
+
+// Payslips made before PERA had its own field kept it in `allowance`
+// (shown then as "PERA / allowance" for regular staff).
+const peraOf = (record) => {
+  if (record.pera !== null && record.pera !== undefined) return num(record.pera);
+  return record.employeeCategory === "regular" ? num(record.allowance) : 0;
+};
+const otherAllowanceOf = (record) => {
+  if (record.pera !== null && record.pera !== undefined) return num(record.allowance);
+  return record.employeeCategory === "regular" ? 0 : num(record.allowance);
+};
+
+/**
+ * Combines the payslips of one month (the 1st–15th and 16th–end halves, or
+ * a single monthly payslip) into the printed payslip layout: compensations,
+ * deductions, totals and the First/Second Half net pay.
+ */
+export const buildPayslipDocument = (payslips = []) => {
+  const records = [...payslips].filter(Boolean).sort((a, b) => String(a.payPeriodStart).localeCompare(String(b.payPeriodStart)));
+  const sum = (pick) => round2(records.reduce((total, record) => total + pick(record), 0));
+  const fullBasic = sum(fullBasicOf);
+  const lwop = sum((record) => Math.max(0, fullBasicOf(record) - num(record.basicSalary)));
+  const overtime = sum((record) => num(record.overtimePay));
+  const taxModes = records.map((record) => record.deductionBreakdown?.tax?.mode).filter(Boolean);
+  const taxLabel = taxModes.includes("ewt_pt") ? "Withholding Tax (EWT + Percentage Tax)"
+    : taxModes.includes("pt_only") ? "Percentage Tax" : "Withholding Tax";
+
+  const compensations = [
+    { label: "Basic Salary", amount: fullBasic },
+    { label: "PERA", amount: sum(peraOf) },
+    { label: "Subsistence & Laundry Allowance", amount: sum(otherAllowanceOf) },
+    { label: "Adjustment/PVP", amount: 0 },
+    ...(overtime > 0 ? [{ label: "Overtime Pay", amount: overtime }] : [])
+  ];
+
+  const line = (label, amount = 0, indent = false) => ({ label, amount: round2(amount), indent });
+  const heading = (label) => ({ label, heading: true });
   const deductions = [
-    { label: "GSIS (personal share)", amount: n(p.gsisDeduction) },
-    { label: "SSS", amount: n(p.sssDeduction) },
-    { label: "PhilHealth", amount: n(p.philhealthDeduction) },
-    { label: "Pag-IBIG", amount: n(p.pagibigDeduction) },
-    { label: taxLabel, amount: n(p.taxDeduction) },
-    { label: "Other deductions (loans, etc.)", amount: n(p.otherDeduction) }
-  ].filter((line) => line.amount > 0);
-  return { earnings, deductions };
+    line(taxLabel, sum((record) => num(record.taxDeduction))),
+    heading("GSIS"),
+    line("Life and Retirement Insurance Premium", sum((record) => num(record.gsisDeduction)), true),
+    ...["Salary/Consolidated Loan", "Policy Loan (Regular)", "Policy Loan (Optional)", "Unlimited Optional Life Insurance",
+      "Emergency/Calamity Loan", "Multi-Purpose Loan - Lite", "Financial Assistance Loan (GFAL)", "Multi-Purpose Loan",
+      "Computer Loan", "Solar Energy Loan", "E-Bike Loan"].map((label) => line(label, 0, true)),
+    heading("HDMF"),
+    line("Pag-IBIG Premium", sum((record) => num(record.pagibigDeduction)), true),
+    ...["Pag-IBIG Premium (MP2)", "Pag-IBIG Multi-purpose Loan", "Pag-IBIG Calamity Loan", "Pag-IBIG Housing Loan"].map((label) => line(label, 0, true)),
+    line("PhilHealth Contribution", sum((record) => num(record.philhealthDeduction))),
+    line("Land Bank of the Philippines Salary Loan"),
+    line("MCCCEC or PCCEC"),
+    line("Social Security System Contribution", sum((record) => num(record.sssDeduction))),
+    line("Other Deductions / Loans", sum((record) => num(record.otherDeduction))),
+    line("Leave Without Pay/Undertime", lwop)
+  ];
+
+  const grossEarned = round2(compensations.reduce((total, item) => total + item.amount, 0));
+  const totalDeductions = round2(sum((record) => num(record.totalDeduction)) + lwop);
+  const totalNet = sum((record) => num(record.netSalary));
+
+  // First/Second Half: the net pay of each semi-monthly payslip; a monthly
+  // payslip is split evenly (first half rounded down to the peso).
+  const semi = records.filter((record) => record.payFrequency === "semi_monthly");
+  const monthly = records.filter((record) => record.payFrequency !== "semi_monthly");
+  let firstHalf = null;
+  let secondHalf = null;
+  if (monthly.length) {
+    const monthlyNet = round2(monthly.reduce((total, record) => total + num(record.netSalary), 0));
+    firstHalf = Math.floor(monthlyNet / 2);
+    secondHalf = round2(monthlyNet - firstHalf);
+  }
+  const firstRecord = semi.find(isFirstHalf);
+  const secondRecord = semi.find((record) => !isFirstHalf(record));
+  if (firstRecord) firstHalf = round2((firstHalf || 0) + num(firstRecord.netSalary));
+  if (secondRecord) secondHalf = round2((secondHalf || 0) + num(secondRecord.netSalary));
+
+  const start = records[0]?.payPeriodStart;
+  const end = records.reduce((latest, record) => (String(record.payPeriodEnd) > String(latest) ? record.payPeriodEnd : latest), records[0]?.payPeriodEnd || "");
+  const pendingHalf = semi.length > 0 && !monthly.length && (!firstRecord || !secondRecord)
+    ? (firstRecord ? "second" : "first")
+    : null;
+
+  return {
+    records,
+    periodLabel: start ? formatPayslipPeriod(start, end) : "",
+    compensations,
+    deductions,
+    grossEarned,
+    totalDeductions,
+    firstHalf,
+    secondHalf,
+    totalNet,
+    pendingHalf,
+    hasDraft: records.some((record) => record.payslipStatus && record.payslipStatus !== "released"),
+    employerShare: sum((record) => num(record.employerContribution)),
+    remarks: records.map((record) => record.remarks).filter(Boolean)
+  };
 };
 
 /** Prints only the payslip document (see the print rules in index.css). */

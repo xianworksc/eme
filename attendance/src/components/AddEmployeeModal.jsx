@@ -261,7 +261,7 @@ export default function AddEmployeeModal({ API, isDarkMode, onClose, onCreated }
                   className={fieldClass("email")}
                   value={form.email}
                   onChange={update("email")}
-                  placeholder={suggestedEmail || "name@bongabong.gov.ph"}
+                  placeholder={suggestedEmail || (options?.emailDomain ? `name@${options.emailDomain}` : "name@example.gov.ph")}
                   autoComplete="off"
                 />
                 {!form.email && suggestedEmail && (

@@ -2,12 +2,15 @@
 //
 // Pay periods are the 1st–15th and the 16th–last day of a month. Regular and
 // COS staff receive half of the monthly basic each period, government
-// contributions and tax are split evenly between the halves, and PERA is
-// ₱2,000 a month (₱1,000 per half) for regular employees only. Job order pay
-// is the daily rate × days worked in the half.
+// contributions and tax are split evenly between the halves, and PERA (set by
+// the admin, ₱2,000 a month for regular employees by default) is paid half
+// per period. Job order pay is the daily rate × days worked in the half.
 
-export const PERA_MONTHLY = 2000;
-export const PERA_PER_HALF = PERA_MONTHLY / 2;
+import { DEFAULT_PAYSLIP_SETTINGS, peraForPeriod } from "./organizationSettings.js";
+
+// Default PERA (₱2,000 a month for regular employees); admins change it in
+// Settings → Payslip.
+const DEFAULT_PERA = DEFAULT_PAYSLIP_SETTINGS.pera;
 
 const pad = (value) => String(value).padStart(2, "0");
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -73,24 +76,22 @@ export const toSemiMonthlyAmount = (value, sourceFrequency) => (
 /**
  * The editable starting values for one employee's semi-monthly payslip.
  * `defaults` is the result of resolvePayslipDefaults (last payslip or
- * legacy profile) or null.
+ * legacy profile) or null; `pera` is the admin's PERA setting
+ * ({ monthlyAmount, categories }).
  */
-export const buildSemiMonthlyInputs = ({ employeeCategory, defaults }) => {
+export const buildSemiMonthlyInputs = ({ employeeCategory, defaults, pera = DEFAULT_PERA }) => {
   const category = ["regular", "cos", "job_order"].includes(employeeCategory) ? employeeCategory : "regular";
   const sameCategory = Boolean(defaults) && String(defaults.employeeCategory || "").toLowerCase() === category;
   const sourceFrequency = defaults?.payFrequency || "monthly";
   const carry = (key) => (defaults ? toSemiMonthlyAmount(defaults[key] || 0, sourceFrequency) : 0);
+  const peraAmount = peraForPeriod(pera, category, 0.5);
 
+  // Other allowances (subsistence, laundry, …) carry over from the last
+  // payslip. Payslips made before PERA had its own field kept PERA inside
+  // the allowance, so that share is taken out.
   let allowance = carry("allowance");
-  let allowanceSource = defaults && allowance > 0 ? "last_payslip" : "none";
-  if (category === "regular" && !(allowance > 0) && !defaults) {
-    allowance = PERA_PER_HALF;
-    allowanceSource = "pera";
-  }
-  // PERA is not granted to COS/JO workers.
-  if (category !== "regular" && allowanceSource === "pera") {
-    allowance = 0;
-    allowanceSource = "none";
+  if (defaults && (defaults.pera === null || defaults.pera === undefined)) {
+    allowance = Math.max(0, money(allowance - peraAmount));
   }
 
   return {
@@ -98,8 +99,8 @@ export const buildSemiMonthlyInputs = ({ employeeCategory, defaults }) => {
     salaryGrade: sameCategory ? defaults.salaryGrade || null : null,
     salaryGradeAmount: sameCategory ? Number(defaults.salaryGradeAmount || 0) : 0,
     dailyRate: sameCategory ? Number(defaults.dailyRate || 0) : 0,
+    pera: peraAmount,
     allowance,
-    allowanceSource,
     otherDeduction: carry("otherDeduction"),
     taxDeduction: carry("taxDeduction"),
     sssDeduction: carry("sssDeduction"),
@@ -112,6 +113,7 @@ export const buildSemiMonthlyInputs = ({ employeeCategory, defaults }) => {
 };
 
 export const BATCH_EDITABLE_FIELDS = [
+  "pera",
   "allowance",
   "overtimeHours",
   "overtimeRate",
@@ -128,7 +130,7 @@ export const BATCH_EDITABLE_FIELDS = [
   "remarks"
 ];
 
-const MONEY_FIELDS = ["allowance", "overtimeRate", "otherDeduction", "dailyRate", "taxDeduction", "sssDeduction", "gsisDeduction", "philhealthDeduction", "pagibigDeduction"];
+const MONEY_FIELDS = ["pera", "allowance", "overtimeRate", "otherDeduction", "dailyRate", "taxDeduction", "sssDeduction", "gsisDeduction", "philhealthDeduction", "pagibigDeduction"];
 
 /**
  * Cleans the reviewer's edits for one row. Unknown keys are dropped,

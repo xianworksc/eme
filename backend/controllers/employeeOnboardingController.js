@@ -11,6 +11,19 @@ import {
   planEmployeeImport,
   validateEmployeeInput
 } from "../utils/employeeOnboarding.js";
+import { getOrganizationSettings } from "../utils/organizationSettingsService.js";
+
+// Email domain for generated addresses: the organization setting, else the
+// domain of the person adding employees.
+const resolveEmailDomain = async (requester) => {
+  try {
+    const { organization } = await getOrganizationSettings();
+    if (organization.emailDomain) return organization.emailDomain;
+  } catch {
+    // fall back below
+  }
+  return emailDomainOf(requester?.email);
+};
 
 const BCRYPT_ROUNDS = 10;
 
@@ -131,7 +144,7 @@ export const importEmployees = async (req, res) => {
       return res.status(400).json({ message: `Upload at most ${MAX_IMPORT_ROWS} employees at a time (this file has ${rawRows.length}). Split the file and upload each part.` });
     }
 
-    const emailDomain = emailDomainOf(req.user?.email);
+    const emailDomain = await resolveEmailDomain(req.user);
     const firstPass = planEmployeeImport(rawRows, { requester: req.user, emailDomain });
     const existing = await findExisting({
       emails: [...new Set(firstPass.rows.map((row) => String(row.email || "").toLowerCase()).filter(Boolean))],
@@ -265,13 +278,13 @@ export const setUserRole = async (req, res) => {
 };
 
 /** GET /api/admin/employees/options — offices/roles the requester may use. */
-export const getEmployeeFormOptions = (req, res) => {
+export const getEmployeeFormOptions = async (req, res) => {
   const role = roleOf(req.user);
   const office = normalizeOffice(req.user?.campus);
 
   return res.json({
     lockedOffice: role === "hr" ? office : null,
     roles: role === "admin" ? CREATABLE_ROLES : ["staff"],
-    emailDomain: emailDomainOf(req.user?.email)
+    emailDomain: await resolveEmailDomain(req.user)
   });
 };

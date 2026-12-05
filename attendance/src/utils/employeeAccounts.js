@@ -90,13 +90,14 @@ export const TEMPLATE_HEADERS = [
   "Role"
 ];
 
-export const downloadImportTemplate = ({ lockedOffice } = {}) => {
+export const downloadImportTemplate = ({ lockedOffice, emailDomain } = {}) => {
+  const domain = emailDomain || "example.gov.ph";
   const office = OFFICE_OPTIONS.find((item) => item.value === lockedOffice)?.label;
   downloadCsv([
     TEMPLATE_HEADERS,
-    ["1101", "Juan P. Dela Cruz", "juan.delacruz@bongabong.gov.ph", office || "MPDO", "Regular", "Administrative Aide IV", "09171234567", "4", "1", "Staff"],
+    ["1101", "Juan P. Dela Cruz", `juan.delacruz@${domain}`, office || "MPDO", "Regular", "Administrative Aide IV", "09171234567", "4", "1", "Staff"],
     ["1102", "Maria Lopez", "", office || "MSWDO", "COS", "Social Welfare Aide", "", "3", "", "Staff"],
-    ["1103", "Pedro Ramos", "pedro.ramos@bongabong.gov.ph", office || "GSO", "Job Order", "Utility Worker", "", "", "", ""]
+    ["1103", "Pedro Ramos", `pedro.ramos@${domain}`, office || "GSO", "Job Order", "Utility Worker", "", "", "", ""]
   ], "employee-upload-template.csv");
 };
 

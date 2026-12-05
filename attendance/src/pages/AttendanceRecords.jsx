@@ -4,6 +4,7 @@ import { FALLBACK_PRESETS, describeOfficialTime, evaluateWorkDay, formatDuration
 import { Upload, FileDown, LogOut, UserCircle, X, FileSpreadsheet, Loader, CheckCircle, AlertCircle, Eye, BrainCircuit, Search } from "lucide-react";
 import PageSkeleton from "../components/PageSkeleton";
 import SidebarBranding from "../components/SidebarBranding";
+import { useOrganization } from "../utils/organization";
 import SidebarNav from "../components/SidebarNav";
 import { clearAuthSession, getAuthToken, getAuthUserFromToken } from "../utils/authSession";
 import { getNetworkBasedSkeletonDelay } from "../utils/networkSkeleton";
@@ -62,6 +63,7 @@ const formatAttendanceHours = (minutes) => `${Math.floor(minutes / 60)}h ${minut
 const localDateKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 
 export default function AttendanceRecords() {
+  const organization = useOrganization();
   const navigate = useNavigate();
   const API = import.meta.env.VITE_API_URL;
   const token = getAuthToken();
@@ -755,7 +757,7 @@ export default function AttendanceRecords() {
             {selectedEmployee && (
               <section className={`mt-6 rounded-3xl border p-4 shadow-sm md:p-6 ${isDarkMode ? "border-slate-700 bg-slate-900" : "border-slate-200 bg-white"}`}>
                 <div className="flex flex-col justify-between gap-4 rounded-2xl bg-gradient-to-r from-blue-950 to-blue-600 p-5 text-white sm:flex-row sm:items-center">
-                  <div><h2 className="text-xl font-bold">{selectedEmployee.completeName || selectedEmployee.CompleteName || selectedEmployee.employeeName || selectedEmployee.name || "Employee"} Attendance</h2><p className="text-sm text-blue-100">Attendance Records • {selectedEmployee.department || "Municipality of Bongabong"}</p></div>
+                  <div><h2 className="text-xl font-bold">{selectedEmployee.completeName || selectedEmployee.CompleteName || selectedEmployee.employeeName || selectedEmployee.name || "Employee"} Attendance</h2><p className="text-sm text-blue-100">Attendance Records • {selectedEmployee.department || organization.name}</p></div>
                   <div className="flex gap-2"><select value={detailMonth} onChange={e=>{setDetailMonth(e.target.value);setDetailPage(1)}} className="rounded-lg bg-white px-3 py-2 text-slate-800">{monthOptions.map(m=><option key={m.value} value={m.value}>{m.label}</option>)}</select><select value={detailYear} onChange={e=>{setDetailYear(e.target.value);setDetailPage(1)}} className="rounded-lg bg-white px-3 py-2 text-slate-800">{yearOptions.map(y=><option key={y}>{y}</option>)}</select></div>
                 </div>
                 <div className="mt-3 grid grid-cols-2 gap-3 xl:grid-cols-4">{[["Total Records",detailRows.length],["Present",detailPresentCount],["Absent",detailAbsentCount],["On Leave",detailLeaveCount]].map(([label,count])=><div key={label} className={`rounded-xl border p-4 ${isDarkMode?"border-slate-700 bg-slate-800":"border-blue-100 bg-blue-50"}`}><p className="text-sm text-slate-500">{label}</p><p className={`text-2xl font-bold ${isDarkMode?"text-white":"text-slate-900"}`}>{count}</p></div>)}</div>

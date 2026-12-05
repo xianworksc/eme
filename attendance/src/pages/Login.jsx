@@ -4,8 +4,11 @@ import { Link, useNavigate } from "react-router-dom";
 import PageSkeleton from "../components/PageSkeleton";
 import { getNetworkBasedSkeletonDelay } from "../utils/networkSkeleton";
 import { setAuthToken } from "../utils/authSession";
+import { assetUrl, useOrganization } from "../utils/organization";
 
 export default function Login() {
+  const organization = useOrganization();
+  const organizationLogo = assetUrl(organization.logoUrl);
   const [isDarkMode, setIsDarkMode] = useState(() => {
     const savedTheme = localStorage.getItem("theme");
 
@@ -158,7 +161,7 @@ export default function Login() {
           isDarkMode ? "border-slate-700" : "border-slate-200"
         }`}>
           <div className="grid grid-cols-1 lg:grid-cols-2 h-full">
-            {/* Left side - Municipality Info */}
+            {/* Left side - organization info (from admin settings) */}
             <div className={`hidden lg:flex lg:flex-col lg:justify-between p-12 relative overflow-hidden ${
               isDarkMode
                 ? "bg-gradient-to-br from-emerald-900 via-slate-900 to-emerald-950"
@@ -172,13 +175,17 @@ export default function Login() {
               <div className="relative z-10">
                 {/* Header */}
                 <div className="mb-8">
-                  <div className="w-16 h-16 bg-white/10 rounded-xl flex items-center justify-center mb-4 backdrop-blur-xl border border-white/20">
-                    <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                  </div>
-                  <h2 className="text-3xl font-bold text-white mb-2">Attendance System</h2>
-                  <p className="text-emerald-100 text-sm">Municipality Management Portal</p>
+                  {organizationLogo ? (
+                    <img src={organizationLogo} alt="" className="mb-4 h-20 w-20 rounded-full bg-white object-contain p-1 shadow-lg" />
+                  ) : (
+                    <div className="w-16 h-16 bg-white/10 rounded-xl flex items-center justify-center mb-4 backdrop-blur-xl border border-white/20">
+                      <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                      </svg>
+                    </div>
+                  )}
+                  <h2 className="text-3xl font-bold text-white mb-2">{organization.name}</h2>
+                  <p className="text-emerald-100 text-sm">{organization.systemName || "Attendance System"}</p>
                 </div>
 
                 {/* Features */}
@@ -236,7 +243,7 @@ export default function Login() {
               {/* Footer info */}
               <div className="relative z-10 pt-8 border-t border-white/10">
                 <p className="text-emerald-100 text-xs">
-                  📍 Municipality Attendance Management System
+                  📍 {organization.address || organization.name}
                 </p>
                 <p className="text-emerald-100 text-xs mt-1">
                   All access is monitored and logged for security purposes.

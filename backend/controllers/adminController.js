@@ -1,6 +1,6 @@
+import { generateTemporaryPassword as generateStrongTemporaryPassword } from "../utils/employeeOnboarding.js";
 import { fn, col, Op, where } from "sequelize";
 import bcrypt from "bcryptjs";
-import crypto from "crypto";
 import User from "../models/User.js";
 import Message from "../models/Message.js";
 import AttendanceRecord from "../models/AttendanceRecord.js";
@@ -139,9 +139,8 @@ const normalizeCollege = (value) => {
   return VALID_COLLEGES.includes(college) ? college : null;
 };
 
-const generateTemporaryPassword = () => {
-  return `Tmp#${crypto.randomBytes(5).toString("hex")}`;
-};
+// Always satisfies the strong-password rule (upper, lower, digit, symbol).
+const generateTemporaryPassword = () => generateStrongTemporaryPassword();
 
 const generateUniqueEmail = async (baseEmail, usedEmails) => {
   const safeBase = String(baseEmail || "").trim().toLowerCase();
@@ -354,6 +353,8 @@ export const getAllUsers = async (req, res) => {
         "employeeBiometricId",
         "flexiTime",
         "email",
+        "position",
+        "employeeCategory",
         "campus",
         "college",
         "role",

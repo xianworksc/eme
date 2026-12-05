@@ -1,10 +1,9 @@
 import { lazy, Suspense } from "react";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
 import ForgotPassword from "./pages/ForgotPassword";
 import AdminDashboard from "./pages/AdminDashboard";
-import AdminUsers from "./pages/AdminUsers";
 import StaffDashboard from "./pages/StaffDashboard";
 import Settings from "./pages/Settings";
 import AttendanceRecords from "./pages/AttendanceRecords";
@@ -15,6 +14,8 @@ import PageSkeleton from "./components/PageSkeleton";
 
 // DataTables (+ export plugins) is only loaded when the Employees page is opened.
 const EmployeeDirectory = lazy(() => import("./pages/EmployeeDirectory"));
+const EmployeeImport = lazy(() => import("./pages/EmployeeImport"));
+const AdminUsers = lazy(() => import("./pages/AdminUsers"));
 const SalarySchedule = lazy(() => import("./pages/SalarySchedule"));
 const OfficialTime = lazy(() => import("./pages/OfficialTime"));
 const AccountingManagement = lazy(() => import("./pages/AccountingManagement"));
@@ -48,10 +49,24 @@ export default function App() {
           )}
         />
         <Route
-          path="/admin/users"
+          path="/employees/accounts"
           element={(
             <ProtectedRoute allowedRoles={["admin", "hr"]}>
-              <AdminUsers />
+              <Suspense fallback={<PageSkeleton dark={prefersDark()} type="dashboard" />}>
+                <AdminUsers />
+              </Suspense>
+            </ProtectedRoute>
+          )}
+        />
+        {/* User Accounts moved under Employees → Accounts & Access. */}
+        <Route path="/admin/users" element={<Navigate to="/employees/accounts" replace />} />
+        <Route
+          path="/employees/import"
+          element={(
+            <ProtectedRoute allowedRoles={["admin", "hr"]}>
+              <Suspense fallback={<PageSkeleton dark={prefersDark()} type="dashboard" />}>
+                <EmployeeImport />
+              </Suspense>
             </ProtectedRoute>
           )}
         />

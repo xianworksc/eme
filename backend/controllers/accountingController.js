@@ -355,6 +355,11 @@ const computeSalaryBreakdown = (payload, fallback = {}, deductionSettings = null
   const rawDayEquivalent = Number(payload?.dayEquivalent ?? fallback.dayEquivalent ?? 1);
   const dayEquivalent = Number.isFinite(rawDayEquivalent) && rawDayEquivalent > 0 ? Math.min(2, rawDayEquivalent) : 1;
   const allowance = Math.max(0, parseNumber(payload?.allowance ?? fallback.allowance) || 0);
+  // PERA has its own field; null means a payslip without one (older
+  // payslips and the single-payslip form keep PERA inside `allowance`).
+  const rawPera = payload?.pera !== undefined ? payload.pera : fallback.pera;
+  const pera = rawPera === null || rawPera === undefined || rawPera === "" ? null : Math.max(0, parseNumber(rawPera) || 0);
+  const allowanceTotal = allowance + (pera || 0);
   const overtimeHours = Math.max(0, parseNumber(payload?.overtimeHours ?? fallback.overtimeHours) || 0);
   const overtimeRate = Math.max(0, parseNumber(payload?.overtimeRate ?? fallback.overtimeRate) || 0);
   // Semi-monthly payslips (1–15, 16–end) pay half of the monthly basic for
@@ -420,7 +425,7 @@ const computeSalaryBreakdown = (payload, fallback = {}, deductionSettings = null
   }
 
   const overtimePay = Number((overtimeHours * overtimeRate).toFixed(2));
-  const grossSalary = Number((basicSalary + allowance).toFixed(2));
+  const grossSalary = Number((basicSalary + allowanceTotal).toFixed(2));
 
   const deductionOptions = normalizeDeductionOptions(
     payload?.deductionOptions ?? fallback.deductionOptions,
@@ -442,7 +447,7 @@ const computeSalaryBreakdown = (payload, fallback = {}, deductionSettings = null
       employeeCategory,
       monthlyRate,
       basicEarned: splitMonth ? basicSalary + salaryGradeAmount * (1 - periodShare) : basicSalary,
-      allowance: splitMonth ? allowance / periodShare : allowance,
+      allowance: splitMonth ? allowanceTotal / periodShare : allowanceTotal,
       options: deductionOptions,
       // Regular and COS pay is a monthly amount; JO pay covers only the
       // days in the pay period, so monthly contributions are prorated.
@@ -489,6 +494,7 @@ const computeSalaryBreakdown = (payload, fallback = {}, deductionSettings = null
     autoGovernmentDeductions,
     basicSalary: Number(basicSalary.toFixed(2)),
     allowance: Number(allowance.toFixed(2)),
+    pera: pera === null ? null : Number(pera.toFixed(2)),
     overtimeHours: Number(overtimeHours.toFixed(2)),
     overtimeRate: Number(overtimeRate.toFixed(2)),
     overtimePay,
@@ -935,6 +941,7 @@ const resolvePayslipDefaults = async (employeeBiometricId, payPeriodStart) => {
       salaryGradeAmount: Number(latest.salaryGradeAmount || 0),
       dailyRate: Number(latest.dailyRate || 0),
       allowance: Number(latest.allowance || 0),
+      pera: latest.pera === null || latest.pera === undefined ? null : Number(latest.pera),
       taxDeduction: Number(latest.taxDeduction || 0),
       sssDeduction: Number(latest.sssDeduction || 0),
       gsisDeduction: Number(latest.gsisDeduction || 0),
@@ -1024,7 +1031,9 @@ export const autofillSalaryFromAttendance = async (req, res) => {
       salaryGrade: sameCategory ? defaults.salaryGrade || null : null,
       salaryGradeAmount: sameCategory ? defaults.salaryGradeAmount : 0,
       dailyRate: sameCategory ? defaults.dailyRate : 0,
-      allowance: defaults?.allowance || 0,
+      // The single-payslip form has one allowance field, so PERA saved
+      // separately on a batch payslip is folded back into it.
+      allowance: (defaults?.allowance || 0) + (defaults?.pera || 0),
       taxDeduction: defaults?.taxDeduction || 0,
       sssDeduction: defaults?.sssDeduction || 0,
       gsisDeduction: defaults?.gsisDeduction || 0,
@@ -1296,6 +1305,7 @@ export const updateSalaryRecord = async (req, res) => {
       payPeriodStart,
       payPeriodEnd,
       allowance: record.allowance,
+      pera: record.pera,
       overtimeHours: record.overtimeHours,
       overtimeRate: record.overtimeRate,
       taxDeduction: record.taxDeduction,
@@ -1322,6 +1332,7 @@ export const updateSalaryRecord = async (req, res) => {
     record.payFrequency = computation.payFrequency;
     record.basicSalary = computation.basicSalary;
     record.allowance = computation.allowance;
+    record.pera = computation.pera;
     record.overtimeHours = computation.overtimeHours;
     record.overtimeRate = computation.overtimeRate;
     record.overtimePay = computation.overtimePay;

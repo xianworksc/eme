@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import AppShell from "../components/AppShell";
 import PayslipView from "../components/PayslipView";
+import { usePayslipSettings } from "../utils/organization";
 import { getAuthUserFromToken } from "../utils/authSession";
 import { DEPARTMENTS, formatDepartmentLabel } from "../utils/departments";
 import {
@@ -81,6 +82,14 @@ export default function BatchPayroll() {
   const [records, setRecords] = useState(null);
   const [selectedRecords, setSelectedRecords] = useState(() => new Set());
   const [viewRecord, setViewRecord] = useState(null);
+  // The other half of the month for the payslip being viewed (the payslip
+  // shows the whole month).
+  const [viewCompanion, setViewCompanion] = useState(null);
+  const { pera: peraSetting } = usePayslipSettings();
+  const peraGroups = { regular: "regular", cos: "COS", job_order: "job order" };
+  const peraHint = Number(peraSetting.monthlyAmount) > 0 && peraSetting.categories.length
+    ? `PERA is ${formatMoney(peraSetting.monthlyAmount / 2)} per half for ${peraSetting.categories.map((id) => peraGroups[id] || id).join(", ")} staff (set by the admin in Settings).`
+    : "No PERA is paid (set by the admin in Settings).";
   const timers = useRef({});
   const requestSeq = useRef({});
 
@@ -92,6 +101,22 @@ export default function BatchPayroll() {
   }, [isDarkMode]);
 
   useEffect(() => () => Object.values(timers.current).forEach(clearTimeout), []);
+
+  useEffect(() => {
+    setViewCompanion(null);
+    if (!viewRecord || viewRecord.payFrequency !== "semi_monthly") return undefined;
+    const [year, month, day] = String(viewRecord.payPeriodStart).slice(0, 10).split("-").map(Number);
+    const other = semiMonthlyPeriod(year, month, day <= 15 ? 2 : 1);
+    let cancelled = false;
+    fetchPayrollBatchRecords(API, { start: other.start, end: other.end, campus: viewRecord.campus })
+      .then((data) => {
+        if (cancelled) return;
+        const match = (data.records || []).find((record) => record.employeeBiometricId === viewRecord.employeeBiometricId);
+        setViewCompanion(match || null);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [API, viewRecord]);
 
   // A different period/office/category means a different batch.
   useEffect(() => {
@@ -465,7 +490,8 @@ export default function BatchPayroll() {
             <table className={`w-full ${strong}`}>
               <tbody>
                 <tr><td className="py-0.5">{isJo ? `Basic (${formatMoney(c.dailyRate)} × days)` : `Basic (½ of ${formatMoney(c.salaryGradeAmount)})`}</td><td className="text-right tabular-nums">{formatMoney(c.basicSalary)}</td></tr>
-                <tr><td className="py-0.5">Allowance{row.allowanceSource === "pera" ? " (PERA)" : ""}</td><td className="text-right tabular-nums">{formatMoney(c.allowance)}</td></tr>
+                {Number(c.pera) > 0 && <tr><td className="py-0.5">PERA</td><td className="text-right tabular-nums">{formatMoney(c.pera)}</td></tr>}
+                {Number(c.allowance) > 0 && <tr><td className="py-0.5">Other allowances</td><td className="text-right tabular-nums">{formatMoney(c.allowance)}</td></tr>}
                 {Number(c.overtimePay) > 0 && <tr><td className="py-0.5">Overtime</td><td className="text-right tabular-nums">{formatMoney(c.overtimePay)}</td></tr>}
                 {Number(c.gsisDeduction) > 0 && <tr><td className="py-0.5">GSIS</td><td className="text-right tabular-nums">−{formatMoney(c.gsisDeduction)}</td></tr>}
                 {Number(c.sssDeduction) > 0 && <tr><td className="py-0.5">SSS</td><td className="text-right tabular-nums">−{formatMoney(c.sssDeduction)}</td></tr>}
@@ -490,12 +516,11 @@ export default function BatchPayroll() {
     const close = () => { setConfirm(null); setViewRecord(null); };
     return (
       <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-4 sm:items-center">
-        <div role="dialog" aria-modal="true" aria-label={viewRecord ? "Payslip" : confirm.title} className={`relative w-full ${viewRecord ? "max-w-3xl" : "max-w-lg"} rounded-2xl border p-5 shadow-2xl ${isDarkMode ? "border-slate-700 bg-slate-800" : "border-slate-200 bg-white"}`}>
+        <div role="dialog" aria-modal="true" aria-label={viewRecord ? "Payslip" : confirm.title} className={`relative w-full ${viewRecord ? "max-w-4xl" : "max-w-lg"} rounded-2xl border p-5 shadow-2xl ${isDarkMode ? "border-slate-700 bg-slate-800" : "border-slate-200 bg-white"}`}>
           <button type="button" onClick={close} className={`payslip-no-print absolute right-3 top-3 rounded-lg p-1.5 ${muted} hover:bg-slate-500/10`} aria-label="Close"><X className="h-5 w-5" /></button>
           {viewRecord ? (
             <div className="pt-6">
-              <PayslipView payslip={viewRecord} isDarkMode={isDarkMode} />
-              {viewRecord.payslipStatus !== "released" && <p className={`payslip-no-print mt-3 text-center text-xs ${muted}`}>Draft: not yet visible to the employee.</p>}
+              <PayslipView payslips={viewCompanion ? [viewRecord, viewCompanion] : [viewRecord]} isDarkMode={isDarkMode} />
             </div>
           ) : (
             <>
@@ -603,7 +628,7 @@ export default function BatchPayroll() {
             </div>
           </div>
           <p className={`mt-3 text-xs ${muted}`}>
-            <span className={`font-semibold ${strong}`}>{period.label}</span> · Regular and COS staff get half of their monthly rate; contributions and tax are split evenly between the two halves; PERA is ₱1,000 per half for regular staff. Job order pay is the daily rate × days worked.
+            <span className={`font-semibold ${strong}`}>{period.label}</span> · Regular and COS staff get half of their monthly rate; contributions and tax are split evenly between the two halves; {peraHint} Job order pay is the daily rate × days worked.
           </p>
         </section>
 
@@ -703,14 +728,15 @@ export default function BatchPayroll() {
               </div>
 
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[52rem] text-sm">
+                <table className="w-full min-w-[58rem] text-sm">
                   <thead>
                     <tr className={`border-b text-left text-xs uppercase tracking-wide ${muted} ${rule}`}>
                       <th className="w-8 px-2 py-2"><input type="checkbox" aria-label="Include all shown" checked={allVisibleIncluded} onChange={toggleAllVisible} disabled={!selectableVisible.length} /></th>
                       <th className="min-w-[12rem] px-2 py-2">Employee</th>
                       <th className="whitespace-nowrap px-2 py-2 text-right">Days</th>
                       <th className="px-2 py-2 text-right">Basic</th>
-                      <th className="px-2 py-2 text-right">Allowance</th>
+                      <th className="px-2 py-2 text-right">PERA</th>
+                      <th className="px-2 py-2 text-right" title="Subsistence, laundry and other allowances">Allowance</th>
                       <th className="px-2 py-2 text-right">Gov&apos;t + tax</th>
                       <th className="px-2 py-2 text-right">Other ded.</th>
                       <th className="px-2 py-2 text-right">Net pay</th>
@@ -720,7 +746,7 @@ export default function BatchPayroll() {
                   </thead>
                   <tbody>
                     {visibleRows.length === 0 && (
-                      <tr><td colSpan={10} className={`px-4 py-8 text-center ${muted}`}>No employees match this filter.</td></tr>
+                      <tr><td colSpan={11} className={`px-4 py-8 text-center ${muted}`}>No employees match this filter.</td></tr>
                     )}
                     {visibleRows.map((row) => {
                       const id = row.employeeBiometricId;
@@ -743,6 +769,9 @@ export default function BatchPayroll() {
                             </td>
                             <td className={`px-2 py-3 text-right tabular-nums ${strong}`}>{c.basicSalary !== undefined ? formatMoney(c.basicSalary) : "—"}</td>
                             <td className="px-2 py-3 text-right">
+                              <input type="number" min="0" step="0.01" className={cellInput} value={fieldValue(row, "pera")} disabled={!editable} onChange={(event) => editRow(id, "pera", event.target.value)} aria-label={`PERA for ${row.employeeName}`} />
+                            </td>
+                            <td className="px-2 py-3 text-right">
                               <input type="number" min="0" step="0.01" className={cellInput} value={fieldValue(row, "allowance")} disabled={!editable} onChange={(event) => editRow(id, "allowance", event.target.value)} aria-label={`Allowance for ${row.employeeName}`} />
                             </td>
                             <td className={`px-2 py-3 text-right tabular-nums ${strong}`}>{c.netSalary !== undefined ? formatMoney(governmentTotal(c) + Number(c.taxDeduction || 0)) : "—"}</td>
@@ -760,7 +789,7 @@ export default function BatchPayroll() {
                             </td>
                           </tr>
                           {isOpen && (
-                            <tr className={`border-b ${rule}`}><td colSpan={10} className="p-0">{renderDetail(row)}</td></tr>
+                            <tr className={`border-b ${rule}`}><td colSpan={11} className="p-0">{renderDetail(row)}</td></tr>
                           )}
                         </Fragment>
                       );

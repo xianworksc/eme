@@ -3,6 +3,7 @@ import { AlertCircle, CheckCircle, ChevronDown, Eye, EyeOff, Fingerprint, Gradua
 import { Link, useNavigate } from "react-router-dom";
 import PageSkeleton from "../components/PageSkeleton";
 import { getNetworkBasedSkeletonDelay } from "../utils/networkSkeleton";
+import { assetUrl, useOrganization } from "../utils/organization";
 
 const OFFICE_OPTIONS = [
   { value: "tourism", label: "Tourism" },
@@ -26,6 +27,8 @@ const OFFICE_OPTIONS = [
 ];
 
 export default function Signup() {
+  const organization = useOrganization();
+  const organizationLogo = assetUrl(organization.logoUrl);
   const [isDarkMode, setIsDarkMode] = useState(() => {
     const savedTheme = localStorage.getItem("theme");
     if (savedTheme) {
@@ -230,15 +233,19 @@ export default function Signup() {
               <div className="absolute bottom-0 left-0 w-56 h-56 bg-white/5 rounded-full blur-3xl" />
 
               <div className="relative z-10">
-                <div className="w-16 h-16 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center backdrop-blur-xl mb-6">
-                  <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                </div>
+                {organizationLogo ? (
+                  <img src={organizationLogo} alt="" className="mb-6 h-20 w-20 rounded-full bg-white object-contain p-1 shadow-lg" />
+                ) : (
+                  <div className="w-16 h-16 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center backdrop-blur-xl mb-6">
+                    <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                  </div>
+                )}
 
-                <h2 className="text-4xl font-bold text-white leading-tight">Municipality Attendance</h2>
+                <h2 className="text-4xl font-bold text-white leading-tight">{organization.name}</h2>
                 <p className="mt-3 text-emerald-100 max-w-md text-sm leading-6">
-                  A cleaner onboarding experience for municipal staff, with secure access and department-aware attendance management.
+                  A cleaner onboarding experience for staff, with secure access and department-aware attendance management.
                 </p>
 
                 <div className="mt-10 grid gap-4">
@@ -263,7 +270,7 @@ export default function Signup() {
               </div>
 
               <div className="relative z-10 pt-8 border-t border-white/10">
-                <p className="text-emerald-100 text-xs">Municipality Attendance Management System</p>
+                <p className="text-emerald-100 text-xs">{organization.systemName || "Attendance Management System"}</p>
                 <p className="text-emerald-100 text-xs mt-1">Create an account to access your office dashboard and attendance tools.</p>
               </div>
             </div>
@@ -272,7 +279,7 @@ export default function Signup() {
               <div className="lg:hidden mb-8">
                 <div className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium border ${isDarkMode ? "border-emerald-500/30 text-emerald-200 bg-emerald-500/10" : "border-emerald-200 text-emerald-700 bg-emerald-50"}`}>
                   <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                  Municipality Attendance
+                  {organization.name}
                 </div>
               </div>
 

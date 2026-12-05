@@ -248,7 +248,7 @@ export default function EmployeeImport() {
               <div>
                 <p className={`text-sm font-semibold ${strong}`}>1. Start from the template</p>
                 <p className={`mt-1 text-xs ${muted}`}>Open it in Excel or Google Sheets, replace the sample rows, and save as CSV or .xlsx.</p>
-                <button type="button" onClick={() => downloadImportTemplate({ lockedOffice: options?.lockedOffice })} className={`${primaryButton} mt-3 w-full`}>
+                <button type="button" onClick={() => downloadImportTemplate({ lockedOffice: options?.lockedOffice, emailDomain: options?.emailDomain })} className={`${primaryButton} mt-3 w-full`}>
                   <Download className="h-4 w-4" />
                   Download template
                 </button>

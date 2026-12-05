@@ -73,6 +73,14 @@ const SalaryRecord = sequelize.define(
       allowNull: false,
       defaultValue: 0
     },
+    // PERA paid on this payslip, kept apart from other allowances (e.g.
+    // subsistence & laundry). Null on payslips made before PERA had its own
+    // field; their `allowance` was the PERA.
+    pera: {
+      type: DataTypes.DECIMAL(12, 2),
+      allowNull: true,
+      defaultValue: null
+    },
     overtimeHours: {
       type: DataTypes.DECIMAL(8, 2),
       allowNull: false,

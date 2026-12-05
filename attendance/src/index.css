@@ -67,11 +67,13 @@ select {
   body.printing-payslip .payslip-document,
   body.printing-payslip .payslip-document * {
     visibility: visible !important;
-    color: #000 !important;
-    background: transparent !important;
     box-shadow: none !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
+  /* The payslip is a white paper document; keep its blue title and grey
+     table headers, but nothing from the page around it. */
   body.printing-payslip .payslip-document {
     position: absolute;
     left: 0;
@@ -79,7 +81,24 @@ select {
     width: 100%;
     max-width: none !important;
     border: 0 !important;
+    border-radius: 0 !important;
     margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+    color: #000 !important;
+    --tw-ring-shadow: 0 0 #0000 !important;
+  }
+
+  body.printing-payslip .payslip-document > div {
+    min-width: 0 !important;
+  }
+
+  /* Fit the payslip on one A4 page. */
+  body.printing-payslip .payslip-document td,
+  body.printing-payslip .payslip-document th {
+    padding-top: 1px !important;
+    padding-bottom: 1px !important;
   }
 
   body.printing-payslip .payslip-no-print {

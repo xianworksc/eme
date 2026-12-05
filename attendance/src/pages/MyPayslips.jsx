@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { AlertCircle, FileText, Loader, Receipt } from "lucide-react";
 import AppShell from "../components/AppShell";
 import PayslipView from "../components/PayslipView";
-import { fetchMyPayslip, fetchMyPayslips, formatMoney, formatPeriod } from "../utils/payroll";
+import { fetchMyPayslips, formatMoney, formatMonthKey, payslipMonthKey } from "../utils/payroll";
 
 /**
  * Employee self-service: payslips released to the signed-in employee by
@@ -18,9 +18,32 @@ export default function MyPayslips() {
     return window.matchMedia("(prefers-color-scheme: dark)").matches;
   });
   const [payslips, setPayslips] = useState(null);
-  const [detail, setDetail] = useState(null);
+  const [employee, setEmployee] = useState(null);
   const [error, setError] = useState("");
-  const selectedId = Number(searchParams.get("id")) || payslips?.[0]?.id || null;
+
+  // One payslip per month: the 1st–15th and 16th–end halves together.
+  const months = useMemo(() => {
+    const groups = new Map();
+    for (const payslip of payslips || []) {
+      const key = payslipMonthKey(payslip);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(payslip);
+    }
+    return [...groups.entries()]
+      .sort(([a], [b]) => b.localeCompare(a))
+      .map(([key, items]) => ({
+        key,
+        items,
+        net: items.reduce((total, item) => total + Number(item.netSalary || 0), 0),
+        halves: items.filter((item) => item.payFrequency === "semi_monthly").length
+      }));
+  }, [payslips]);
+
+  // ?month=2026-11, or ?id=<payslip id> from older links and notifications.
+  const requestedId = Number(searchParams.get("id")) || null;
+  const requestedMonth = searchParams.get("month")
+    || (requestedId ? payslipMonthKey((payslips || []).find((item) => item.id === requestedId)) : "");
+  const selected = months.find((month) => month.key === requestedMonth) || months[0] || null;
 
   useEffect(() => {
     localStorage.setItem("theme", isDarkMode ? "dark" : "light");
@@ -28,21 +51,15 @@ export default function MyPayslips() {
 
   useEffect(() => {
     fetchMyPayslips(API)
-      .then((data) => setPayslips(data.payslips || []))
+      .then((data) => {
+        setPayslips(data.payslips || []);
+        setEmployee(data.employee || null);
+      })
       .catch((err) => {
         setError(err.message);
         setPayslips([]);
       });
   }, [API]);
-
-  useEffect(() => {
-    if (!selectedId) return undefined;
-    let cancelled = false;
-    fetchMyPayslip(API, selectedId)
-      .then((data) => { if (!cancelled) { setDetail(data); setError(""); } })
-      .catch((err) => { if (!cancelled) setError(err.message); });
-    return () => { cancelled = true; };
-  }, [API, selectedId]);
 
   const muted = isDarkMode ? "text-slate-400" : "text-slate-500";
   const strong = isDarkMode ? "text-white" : "text-slate-900";
@@ -73,19 +90,19 @@ export default function MyPayslips() {
             <p className={`max-w-md text-sm ${muted}`}>When payroll for a pay period is released, your payslip will appear here and you will get a notification.</p>
           </div>
         ) : (
-          <div className="grid gap-5 lg:grid-cols-[18rem_1fr]">
-            <nav className={`${card} payslip-no-print h-fit overflow-hidden`} aria-label="Pay periods">
+          <div className="grid gap-5 lg:grid-cols-[15rem_minmax(0,1fr)]">
+            <nav className={`${card} payslip-no-print h-fit overflow-hidden`} aria-label="Payslip months">
               <p className={`border-b px-4 py-3 text-xs font-semibold uppercase tracking-wide ${muted} ${isDarkMode ? "border-slate-700" : "border-slate-200"}`}>
-                Pay periods
+                Months
               </p>
               <ul className="max-h-[32rem] overflow-y-auto">
-                {payslips.map((payslip) => {
-                  const active = payslip.id === selectedId;
+                {months.map((month) => {
+                  const active = month.key === selected?.key;
                   return (
-                    <li key={payslip.id}>
+                    <li key={month.key}>
                       <button
                         type="button"
-                        onClick={() => setSearchParams({ id: String(payslip.id) })}
+                        onClick={() => setSearchParams({ month: month.key })}
                         aria-current={active ? "true" : undefined}
                         className={`flex w-full items-center justify-between gap-3 border-l-4 px-4 py-3 text-left text-sm transition-colors ${
                           active
@@ -94,22 +111,20 @@ export default function MyPayslips() {
                         }`}
                       >
                         <span>
-                          <span className={`block font-medium ${strong}`}>{formatPeriod(payslip.payPeriodStart, payslip.payPeriodEnd)}</span>
-                          <span className={`block text-xs ${muted}`}>{payslip.payFrequency === "semi_monthly" ? "Semi-monthly" : "Monthly"}</span>
+                          <span className={`block whitespace-nowrap font-medium ${strong}`}>{formatMonthKey(month.key)}</span>
+                          <span className={`block text-xs ${muted}`}>
+                            {month.halves === 0 ? "Monthly" : month.halves >= 2 ? "1st & 2nd half" : month.items.some((item) => Number(String(item.payPeriodStart).slice(8, 10)) <= 15) ? "1st half · 2nd half pending" : "2nd half"}
+                          </span>
                         </span>
-                        <span className={`tabular-nums font-semibold ${strong}`}>{formatMoney(payslip.netSalary)}</span>
+                        <span className={`whitespace-nowrap text-sm tabular-nums font-semibold ${strong}`}>{formatMoney(month.net)}</span>
                       </button>
                     </li>
                   );
                 })}
               </ul>
             </nav>
-            <div>
-              {detail?.payslip?.id !== selectedId && !detail ? (
-                <div className={`flex items-center gap-2 text-sm ${muted}`}><Loader className="h-4 w-4 animate-spin" /> Loading payslip…</div>
-              ) : detail ? (
-                <PayslipView payslip={detail.payslip} employee={detail.employee} isDarkMode={isDarkMode} />
-              ) : null}
+            <div className="min-w-0">
+              {selected && <PayslipView payslips={selected.items} employee={employee} isDarkMode={isDarkMode} />}
             </div>
           </div>
         )}

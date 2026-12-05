@@ -5,8 +5,9 @@ import multer from "multer";
 const uploadRoot = path.resolve(process.cwd(), "uploads");
 const profilesDir = path.join(uploadRoot, "profiles");
 const attendanceDir = path.join(uploadRoot, "attendance");
+export const brandingDir = path.join(uploadRoot, "branding");
 
-[uploadRoot, profilesDir, attendanceDir].forEach((directoryPath) => {
+[uploadRoot, profilesDir, attendanceDir, brandingDir].forEach((directoryPath) => {
   if (!fs.existsSync(directoryPath)) {
     fs.mkdirSync(directoryPath, { recursive: true });
   }
@@ -96,4 +97,26 @@ export const uploadUsersCsvFile = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: attendanceFileFilter
+});
+
+// Organization logos and the payslip signature (PNG/JPEG/WebP/GIF; SVG is
+// not accepted because it can carry scripts).
+export const BRANDING_IMAGE_TYPES = { "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif" };
+
+export const uploadBrandingImage = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, brandingDir),
+    filename: (req, file, cb) => {
+      const slot = String(req.params?.slot || "image").replace(/[^a-z]/gi, "").toLowerCase() || "image";
+      cb(null, `${slot}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}${BRANDING_IMAGE_TYPES[file.mimetype]}`);
+    }
+  }),
+  limits: { fileSize: 2 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (!BRANDING_IMAGE_TYPES[file.mimetype]) {
+      cb(new Error("Upload a PNG, JPG, WebP or GIF image."));
+      return;
+    }
+    cb(null, true);
+  }
 });

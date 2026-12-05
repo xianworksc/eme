@@ -5,6 +5,7 @@ import StaffNotification from "../models/StaffNotification.js";
 import User from "../models/User.js";
 import { PAYROLL_PREPARER_ROLES } from "../middleware/payrollPreparerOnly.js";
 import { getDeductionSettings } from "../utils/deductionSettingsService.js";
+import { getPayslipSettings } from "../utils/organizationSettingsService.js";
 import { normalizeDeductionOptions } from "../utils/governmentDeductions.js";
 import {
   applyBatchOverrides,
@@ -97,7 +98,7 @@ const findExistingRecords = async (period, biometricIds) => {
  * Builds one review row: the suggested semi-monthly payslip for an employee,
  * with the reviewer's overrides applied.
  */
-const buildBatchRow = async ({ employee, period, deductionSettings, existingRecord, overrides = {} }) => {
+const buildBatchRow = async ({ employee, period, deductionSettings, pera, existingRecord, overrides = {} }) => {
   const employeeBiometricId = String(employee.employeeBiometricId).trim();
   const defaults = await resolvePayslipDefaults(employeeBiometricId, period.start);
   const resolution = await resolvePayrollAttendance({
@@ -108,9 +109,10 @@ const buildBatchRow = async ({ employee, period, deductionSettings, existingReco
   const rawCategory = String(employee.employeeCategory || defaults?.employeeCategory || "regular").toLowerCase();
   const inputs = buildSemiMonthlyInputs({
     employeeCategory: VALID_EMPLOYEE_CATEGORIES.includes(rawCategory) ? rawCategory : "regular",
-    defaults
+    defaults,
+    pera
   });
-  const { allowanceSource, ...inputValues } = inputs;
+  const inputValues = inputs;
   const base = {
     ...inputValues,
     deductionOptions: normalizeDeductionOptions(inputValues.deductionOptions, inputValues.employeeCategory, deductionSettings),
@@ -147,7 +149,6 @@ const buildBatchRow = async ({ employee, period, deductionSettings, existingReco
     position: employee.position || "",
     employeeCategory: payload.employeeCategory,
     salaryGradeInfo,
-    allowanceSource,
     defaultsSource: defaults?.source || null,
     attendance: {
       workingDays: resolution.payrollData.workingDays,
@@ -163,6 +164,7 @@ const buildBatchRow = async ({ employee, period, deductionSettings, existingReco
     },
     // Values the reviewer starts from (before their edits).
     suggested: {
+      pera: priced.pera,
       allowance: priced.allowance,
       overtimeHours: 0,
       overtimeRate: 0,
@@ -244,13 +246,14 @@ export const previewPayrollBatch = async (req, res) => {
     }
     const existing = await findExistingRecords(period, employees.map((employee) => String(employee.employeeBiometricId).trim()));
     const { settings: deductionSettings } = await getDeductionSettings();
+    const { payslip: { pera } } = await getPayslipSettings();
     const overridesById = req.body?.overrides && typeof req.body.overrides === "object" ? req.body.overrides : {};
 
     const rows = [];
     for (const employee of employees) {
       const id = String(employee.employeeBiometricId).trim();
       const { overrides, errors } = sanitizeBatchOverrides(overridesById[id]);
-      const row = await buildBatchRow({ employee, period, deductionSettings, existingRecord: existing.get(id), overrides });
+      const row = await buildBatchRow({ employee, period, deductionSettings, pera, existingRecord: existing.get(id), overrides });
       if (errors.length) {
         row.flags.unshift({ level: "block", code: "invalid_edit", message: errors.join(" ") });
         row.canCreate = false;
@@ -289,6 +292,7 @@ export const createPayrollBatch = async (req, res) => {
     const employeeById = new Map(employees.map((employee) => [String(employee.employeeBiometricId).trim(), employee]));
     const existing = await findExistingRecords(period, ids);
     const { settings: deductionSettings } = await getDeductionSettings();
+    const { payslip: { pera } } = await getPayslipSettings();
     const batchId = `B${period.start.replace(/-/g, "")}-${crypto.randomBytes(3).toString("hex")}`;
 
     const created = [];
@@ -314,7 +318,7 @@ export const createPayrollBatch = async (req, res) => {
         failed.push({ employeeBiometricId: id, employeeName: employee.CompleteName, message: errors.join(" ") });
         continue;
       }
-      const row = await buildBatchRow({ employee, period, deductionSettings, overrides });
+      const row = await buildBatchRow({ employee, period, deductionSettings, pera, overrides });
       if (!row.computation || row.error) {
         failed.push({ employeeBiometricId: id, employeeName: employee.CompleteName, message: row.error || "Could not compute this payslip." });
         continue;
@@ -372,7 +376,17 @@ export const getPayrollBatchRecords = async (req, res) => {
     if (status === "draft" || status === "released") where.payslipStatus = status;
 
     const records = await SalaryRecord.findAll({ where, order: [["employeeName", "ASC"], ["id", "ASC"]] });
-    res.json({ period, campus: access.campus, records });
+    // Positions for the printed payslip.
+    const ids = [...new Set(records.map((record) => String(record.employeeBiometricId || "").trim()).filter(Boolean))];
+    const people = ids.length
+      ? await User.findAll({ where: { employeeBiometricId: { [Op.in]: ids } }, attributes: ["employeeBiometricId", "position"] })
+      : [];
+    const positions = new Map(people.map((person) => [String(person.employeeBiometricId).trim(), person.position || ""]));
+    res.json({
+      period,
+      campus: access.campus,
+      records: records.map((record) => ({ ...record.toJSON(), position: positions.get(String(record.employeeBiometricId || "").trim()) || "" }))
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -488,7 +502,8 @@ export const getMyPayslips = async (req, res) => {
       order: [["payPeriodEnd", "DESC"], ["id", "DESC"]],
       limit: 120
     });
-    res.json({ payslips });
+    const employee = await User.findByPk(req.user.id, { attributes: ["CompleteName", "position", "campus", "employeeBiometricId"] });
+    res.json({ payslips, employee });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

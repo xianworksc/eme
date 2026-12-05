@@ -229,7 +229,8 @@ const ensureSalaryRecordColumns = async () => {
     { name: "releasedBy", definition: { type: DataTypes.INTEGER, allowNull: true } },
     { name: "userId", definition: { type: DataTypes.INTEGER, allowNull: true } },
     { name: "batchId", definition: { type: DataTypes.STRING, allowNull: true } },
-    { name: "remarks", definition: { type: DataTypes.TEXT, allowNull: true } }
+    { name: "remarks", definition: { type: DataTypes.TEXT, allowNull: true } },
+    { name: "pera", definition: { type: DataTypes.DECIMAL(12, 2), allowNull: true, defaultValue: null } }
   ];
 
   for (const column of missingColumns) {

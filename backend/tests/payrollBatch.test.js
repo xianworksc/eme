@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  PERA_PER_HALF,
   applyBatchOverrides,
   batchRowFlags,
   buildSemiMonthlyInputs,
@@ -43,16 +42,23 @@ test("parseSemiMonthlyPeriod only accepts exact halves", () => {
   assert.equal(formatPeriodLabel("2026-12-30", "2027-01-05"), "Dec 30, 2026 – Jan 5, 2027");
 });
 
-test("carried amounts are halved from monthly payslips and PERA defaults for regular staff", () => {
+test("carried amounts are halved from monthly payslips and PERA comes from the setting", () => {
   assert.equal(toSemiMonthlyAmount(2000, "monthly"), 1000);
   assert.equal(toSemiMonthlyAmount(1000, "semi_monthly"), 1000);
 
   const fresh = buildSemiMonthlyInputs({ employeeCategory: "regular", defaults: null });
-  assert.equal(fresh.allowance, PERA_PER_HALF);
-  assert.equal(fresh.allowanceSource, "pera");
+  assert.equal(fresh.pera, 1000);
+  assert.equal(fresh.allowance, 0);
 
   const cos = buildSemiMonthlyInputs({ employeeCategory: "cos", defaults: null });
+  assert.equal(cos.pera, 0);
   assert.equal(cos.allowance, 0);
+
+  // Admin raised PERA to ₱3,000 and extended it to COS.
+  const custom = { monthlyAmount: 3000, categories: ["regular", "cos"] };
+  assert.equal(buildSemiMonthlyInputs({ employeeCategory: "regular", defaults: null, pera: custom }).pera, 1500);
+  assert.equal(buildSemiMonthlyInputs({ employeeCategory: "cos", defaults: null, pera: custom }).pera, 1500);
+  assert.equal(buildSemiMonthlyInputs({ employeeCategory: "job_order", defaults: null, pera: custom }).pera, 0);
 
   const fromMonthly = buildSemiMonthlyInputs({
     employeeCategory: "job_order",
@@ -61,12 +67,22 @@ test("carried amounts are halved from monthly payslips and PERA defaults for reg
   assert.equal(fromMonthly.dailyRate, 550);
   assert.equal(fromMonthly.otherDeduction, 400);
 
-  const fromSemi = buildSemiMonthlyInputs({
+  // Older payslips kept PERA inside the allowance: only the rest carries over.
+  const legacy = buildSemiMonthlyInputs({
     employeeCategory: "regular",
-    defaults: { employeeCategory: "regular", payFrequency: "semi_monthly", allowance: 1000, otherDeduction: 250 }
+    defaults: { employeeCategory: "regular", payFrequency: "semi_monthly", allowance: 1500, pera: null, otherDeduction: 250 }
   });
-  assert.equal(fromSemi.allowance, 1000);
-  assert.equal(fromSemi.otherDeduction, 250);
+  assert.equal(legacy.pera, 1000);
+  assert.equal(legacy.allowance, 500);
+  assert.equal(legacy.otherDeduction, 250);
+
+  // Newer payslips store PERA separately: the allowance carries over as is.
+  const current = buildSemiMonthlyInputs({
+    employeeCategory: "regular",
+    defaults: { employeeCategory: "regular", payFrequency: "semi_monthly", allowance: 500, pera: 1000 }
+  });
+  assert.equal(current.allowance, 500);
+  assert.equal(current.pera, 1000);
 });
 
 test("sanitizeBatchOverrides keeps known, valid fields only", () => {

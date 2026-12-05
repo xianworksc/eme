@@ -1,4 +1,14 @@
+import fs from "fs";
+import path from "path";
 import AppSetting from "../models/AppSetting.js";
+import { brandingDir } from "../middleware/upload.js";
+import { validateOrganization, validatePayslipSettings } from "../utils/organizationSettings.js";
+import {
+  getOrganizationSettings,
+  getPayslipSettings,
+  saveOrganizationSettings,
+  savePayslipSettings
+} from "../utils/organizationSettingsService.js";
 
 export const UI_THEME_KEY = "uiTheme";
 export const UI_THEMES = ["default", "adminlte"];
@@ -60,5 +70,106 @@ export const updateUiTheme = async (req, res) => {
     });
   } catch (err) {
     return res.status(500).json({ message: "Failed to update theme setting.", error: err.message });
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Organization branding and payslip settings
+// ---------------------------------------------------------------------------
+
+const ORGANIZATION_FIELDS = ["name", "systemName", "address", "email", "website", "phone", "emailDomain", "logoUrl", "secondaryLogoUrl"];
+const PAYSLIP_FIELDS = ["title", "certifiedByName", "certifiedByPosition", "certifiedByLabel", "signatureUrl", "pera"];
+const IMAGE_SLOTS = { logo: ["organization", "logoUrl"], secondaryLogo: ["organization", "secondaryLogoUrl"], signature: ["payslip", "signatureUrl"] };
+
+const pick = (body, fields) => fields.reduce((result, field) => {
+  if (body?.[field] !== undefined) result[field] = body[field];
+  return result;
+}, {});
+
+// Deletes a previously uploaded branding image that is no longer used.
+const removeBrandingFile = (url) => {
+  const name = path.basename(String(url || ""));
+  if (!name || !String(url).startsWith("/uploads/branding/")) return;
+  fs.promises.unlink(path.join(brandingDir, name)).catch(() => {});
+};
+
+/** GET /api/settings/organization (public: the login page shows it). */
+export const getOrganization = async (req, res) => {
+  try {
+    return res.json(await getOrganizationSettings());
+  } catch (err) {
+    return res.status(500).json({ message: "Failed to load organization settings.", error: err.message });
+  }
+};
+
+/** PUT /api/settings/organization (admin) */
+export const updateOrganization = async (req, res) => {
+  try {
+    const changes = pick(req.body, ORGANIZATION_FIELDS);
+    const errors = validateOrganization(changes);
+    if (errors.length) return res.status(400).json({ message: errors.join(" "), errors });
+    const before = (await getOrganizationSettings()).organization;
+    const saved = await saveOrganizationSettings(changes, req.user?.id);
+    for (const key of ["logoUrl", "secondaryLogoUrl"]) {
+      if (before[key] && before[key] !== saved.organization[key]) removeBrandingFile(before[key]);
+    }
+    return res.json({ message: "Organization settings saved.", ...saved });
+  } catch (err) {
+    return res.status(500).json({ message: "Failed to save organization settings.", error: err.message });
+  }
+};
+
+/** GET /api/settings/payslip (any signed-in user: payslips show it). */
+export const getPayslipSettingsHandler = async (req, res) => {
+  try {
+    return res.json(await getPayslipSettings());
+  } catch (err) {
+    return res.status(500).json({ message: "Failed to load payslip settings.", error: err.message });
+  }
+};
+
+/** PUT /api/settings/payslip (admin) */
+export const updatePayslipSettingsHandler = async (req, res) => {
+  try {
+    const changes = pick(req.body, PAYSLIP_FIELDS);
+    const errors = validatePayslipSettings(changes);
+    if (errors.length) return res.status(400).json({ message: errors.join(" "), errors });
+    const before = (await getPayslipSettings()).payslip;
+    const saved = await savePayslipSettings(changes, req.user?.id);
+    if (before.signatureUrl && before.signatureUrl !== saved.payslip.signatureUrl) removeBrandingFile(before.signatureUrl);
+    return res.json({ message: "Payslip settings saved.", ...saved });
+  } catch (err) {
+    return res.status(500).json({ message: "Failed to save payslip settings.", error: err.message });
+  }
+};
+
+/**
+ * POST /api/settings/images/:slot (admin, multipart "image")
+ * slot: logo | secondaryLogo | signature. Saves the image and points the
+ * matching setting at it.
+ */
+export const uploadBrandingImageHandler = async (req, res) => {
+  const target = IMAGE_SLOTS[req.params.slot];
+  if (!target) {
+    if (req.file) removeBrandingFile(`/uploads/branding/${req.file.filename}`);
+    return res.status(400).json({ message: "Unknown image slot." });
+  }
+  if (!req.file) return res.status(400).json({ message: "Choose an image to upload." });
+  const url = `/uploads/branding/${req.file.filename}`;
+  try {
+    const [group, field] = target;
+    if (group === "organization") {
+      const before = (await getOrganizationSettings()).organization[field];
+      const saved = await saveOrganizationSettings({ [field]: url }, req.user?.id);
+      if (before && before !== url) removeBrandingFile(before);
+      return res.json({ message: "Image uploaded.", url, ...saved });
+    }
+    const before = (await getPayslipSettings()).payslip[field];
+    const saved = await savePayslipSettings({ [field]: url }, req.user?.id);
+    if (before && before !== url) removeBrandingFile(before);
+    return res.json({ message: "Image uploaded.", url, ...saved });
+  } catch (err) {
+    removeBrandingFile(url);
+    return res.status(500).json({ message: "Failed to save the image.", error: err.message });
   }
 };

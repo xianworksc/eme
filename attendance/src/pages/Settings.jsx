@@ -9,6 +9,7 @@ import { getNetworkBasedSkeletonDelay, wait } from "../utils/networkSkeleton";
 import ThemeSettingsCard from "../components/ThemeSettingsCard";
 
 const DeductionSettingsCard = lazy(() => import("../components/DeductionSettingsCard"));
+const BrandingSettingsCards = lazy(() => import("../components/BrandingSettingsCards"));
 
 const OFFICE_OPTIONS = [
   "tourism",
@@ -642,6 +643,12 @@ export default function Settings() {
             </form>
           </div>
         </div>
+
+        {role === "admin" && (
+          <Suspense fallback={<div className={`rounded-2xl border p-6 text-sm ${isDarkMode ? "border-slate-700 bg-slate-800 text-slate-400" : "border-slate-200 bg-white text-slate-500"}`}>Loading organization settings…</div>}>
+            <BrandingSettingsCards dark={isDarkMode} />
+          </Suspense>
+        )}
 
         {role === "admin" && <ThemeSettingsCard dark={isDarkMode} token={token} />}
 

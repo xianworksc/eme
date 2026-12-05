@@ -3,7 +3,16 @@ import User from "../models/User.js";
 import LeaveRecord from "../models/LeaveRecord.js";
 import CompensatoryCredit from "../models/CompensatoryCredit.js";
 import { getOfficialTimeConfig, resolveUserOfficialTime } from "../utils/officialTimeService.js";
-import { validateCtoRequest } from "../utils/serviceCredits.js";
+import {
+  SERVICE_CREDIT_LEAVE_TYPES,
+  chargesServiceCredits,
+  cocBalanceOn,
+  ctoUsage,
+  hoursPerDayOf,
+  isCocCovered,
+  validateChargedLeaveRequest,
+  validateCtoRequest
+} from "../utils/serviceCredits.js";
 import {
   WELLNESS_DAYS_PER_YEAR,
   WELLNESS_EFFECTIVE_DATE,
@@ -81,29 +90,48 @@ const EMPLOYEE_ATTRIBUTES = ["id", "CompleteName", "email", "role", "campus", "d
  * whole days, at most 5 consecutive workdays, and enough COC earned before
  * the date. Returns an error message or "".
  */
-const checkCto = async ({ employee, leave, excludeId }) => {
+const plainCreditLeave = (other) => ({
+  id: other.id,
+  leaveType: other.leaveType,
+  payType: other.payType || "with_pay",
+  startDate: String(other.startDate).slice(0, 10),
+  endDate: String(other.endDate).slice(0, 10),
+  startDayFraction: Number(other.startDayFraction ?? 1),
+  endDayFraction: Number(other.endDayFraction ?? 1),
+  status: other.status
+});
+
+/**
+ * Service credits must cover CTO and leave filed with pay (vacation, sick,
+ * emergency, other) before it is saved. CTO also follows CSC-DBM JC No. 2,
+ * s. 2004 (regular employees only, half or whole days, at most 5
+ * consecutive workdays). Returns an error message or "".
+ */
+const serviceCreditCheck = async ({ employee, leave, excludeId }) => {
   const [entries, others, config] = await Promise.all([
     CompensatoryCredit.findAll({ where: { userId: employee.id } }),
-    LeaveRecord.findAll({ where: { userId: employee.id, leaveType: "cto", status: { [Op.in]: ["approved", "pending"] } } }),
+    LeaveRecord.findAll({ where: { userId: employee.id, leaveType: { [Op.in]: SERVICE_CREDIT_LEAVE_TYPES }, status: { [Op.in]: ["approved", "pending"] } } }),
     getOfficialTimeConfig()
   ]);
   const schedule = resolveUserOfficialTime(employee, config).schedule;
-  const errors = validateCtoRequest({
-    leave,
-    entries: entries.map((entry) => ({ id: entry.id, workDate: String(entry.workDate).slice(0, 10), dayType: entry.dayType, hoursRendered: Number(entry.hoursRendered) })),
-    otherCtoLeaves: others.filter((other) => other.id !== excludeId).map((other) => ({
-      id: other.id,
-      startDate: String(other.startDate).slice(0, 10),
-      endDate: String(other.endDate).slice(0, 10),
-      startDayFraction: Number(other.startDayFraction ?? 1),
-      endDayFraction: Number(other.endDayFraction ?? 1),
-      status: other.status
-    })),
-    schedule,
-    employeeCategory: employee.employeeCategory
-  });
-  return errors.join(" ");
+  const plainEntries = entries.map((entry) => ({ id: entry.id, workDate: String(entry.workDate).slice(0, 10), dayType: entry.dayType, hoursRendered: Number(entry.hoursRendered) }));
+  const otherLeaves = others.filter((other) => other.id !== excludeId).map(plainCreditLeave).filter(chargesServiceCredits);
+  const errors = leave.leaveType === "cto"
+    ? validateCtoRequest({ leave, entries: plainEntries, otherCtoLeaves: otherLeaves, schedule, employeeCategory: employee.employeeCategory })
+    : validateChargedLeaveRequest({ leave, entries: plainEntries, otherLeaves, schedule, employeeCategory: employee.employeeCategory });
+  const needed = ctoUsage(leave, schedule);
+  return {
+    message: errors.join(" "),
+    covered: isCocCovered(employee.employeeCategory),
+    hoursPerDay: hoursPerDayOf(schedule),
+    neededDays: needed.days,
+    neededHours: needed.hours,
+    // Balance on the first day of the leave, before this leave.
+    availableHours: cocBalanceOn({ entries: plainEntries, ctoLeaves: otherLeaves, schedule, date: String(leave.startDate).slice(0, 10) })
+  };
 };
+const checkServiceCredits = async (args) => (await serviceCreditCheck(args)).message;
+
 const LEAVE_STATUSES = ["pending", "approved", "rejected"];
 const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const isValidDateOnly = (value) => {
@@ -175,6 +203,52 @@ export const listLeaveRecords = async (req, res) => {
   }
 };
 
+/**
+ * Dry run used by the leave form before saving: does this leave use service
+ * credits, how much, and does the employee have enough?
+ * POST /api/leaves/credit-check with the same body as POST /api/leaves
+ * (plus an optional excludeId when editing).
+ */
+export const checkLeaveServiceCredits = async (req, res) => {
+  try {
+    const requester = await getRequester(req);
+    if (!requester || !["admin", "hr"].includes(requester.role)) {
+      return res.status(403).json({ message: "Admin or HR access required." });
+    }
+    const userId = Number(req.body?.userId);
+    const { leaveType, startDate } = req.body || {};
+    const endDate = req.body?.endDate || startDate;
+    const status = req.body?.status || "approved";
+    if (!Number.isInteger(userId) || !LEAVE_TYPES.includes(leaveType) || !LEAVE_STATUSES.includes(status)
+      || !isValidDateOnly(startDate) || !isValidDateOnly(endDate) || endDate < startDate) {
+      return res.status(400).json({ message: "Provide an employee, valid leave type, and date range." });
+    }
+    const employee = await User.findByPk(userId, { attributes: EMPLOYEE_ATTRIBUTES });
+    if (!canAccessEmployee(requester, employee)) {
+      return res.status(404).json({ message: "Employee not found or unavailable." });
+    }
+    const payType = !ALWAYS_PAID.includes(leaveType) && req.body?.payType === "without_pay" ? "without_pay" : "with_pay";
+    if (!chargesServiceCredits({ leaveType, payType })) {
+      return res.json({ charged: false, ok: true, message: "" });
+    }
+    const excludeId = req.body?.excludeId ? Number(req.body.excludeId) : undefined;
+    const leave = {
+      id: excludeId,
+      leaveType,
+      payType,
+      startDate,
+      endDate,
+      startDayFraction: Math.min(1, Math.max(0.25, Number(req.body?.startDayFraction || 1))),
+      endDayFraction: Math.min(1, Math.max(0.25, Number(req.body?.endDayFraction || 1))),
+      status
+    };
+    const result = await serviceCreditCheck({ employee, leave, excludeId });
+    return res.json({ charged: true, ok: !result.message, ...result });
+  } catch (error) {
+    return res.status(500).json({ message: error.message || "Failed to check service credits." });
+  }
+};
+
 export const createLeaveRecord = async (req, res) => {
   try {
     const requester = await getRequester(req);
@@ -198,8 +272,10 @@ export const createLeaveRecord = async (req, res) => {
 
     const startDayFraction = Math.min(1, Math.max(0.25, Number(req.body?.startDayFraction || 1)));
     const endDayFraction = Math.min(1, Math.max(0.25, Number(req.body?.endDayFraction || 1)));
-    if (leaveType === "cto") {
-      const problem = await checkCto({ employee, leave: { startDate, endDate, startDayFraction, endDayFraction, status } });
+    // CTO and wellness leave are with full pay.
+    const payType = !ALWAYS_PAID.includes(leaveType) && req.body?.payType === "without_pay" ? "without_pay" : "with_pay";
+    if (chargesServiceCredits({ leaveType, payType })) {
+      const problem = await checkServiceCredits({ employee, leave: { leaveType, payType, startDate, endDate, startDayFraction, endDayFraction, status } });
       if (problem) return res.status(400).json({ message: problem });
     }
     if (leaveType === "wellness") {
@@ -214,8 +290,7 @@ export const createLeaveRecord = async (req, res) => {
       startDate,
       endDate,
       status,
-      // CTO and wellness leave are with full pay.
-      payType: !ALWAYS_PAID.includes(leaveType) && req.body?.payType === "without_pay" ? "without_pay" : "with_pay",
+      payType,
       startDayFraction,
       endDayFraction,
       reason: reason || null,
@@ -257,10 +332,17 @@ export const updateLeaveRecord = async (req, res) => {
 
     const nextStartFraction = req.body?.startDayFraction === undefined ? Number(record.startDayFraction) : Math.min(1, Math.max(0.25, Number(req.body.startDayFraction)));
     const nextEndFraction = req.body?.endDayFraction === undefined ? Number(record.endDayFraction) : Math.min(1, Math.max(0.25, Number(req.body.endDayFraction)));
-    if (nextType === "cto" && record.employee) {
-      const problem = await checkCto({
+    const requestedPayType = req.body?.payType === undefined ? record.payType : (req.body.payType === "without_pay" ? "without_pay" : "with_pay");
+    const nextPayType = ALWAYS_PAID.includes(nextType) ? "with_pay" : requestedPayType;
+    // Re-check service credits when anything that uses them changes (not for
+    // a note-only edit of an older leave).
+    const creditFieldsChanged = nextStatus !== record.status || nextType !== record.leaveType || nextPayType !== record.payType
+      || String(nextStartDate).slice(0, 10) !== String(record.startDate).slice(0, 10) || String(nextEndDate).slice(0, 10) !== String(record.endDate).slice(0, 10)
+      || nextStartFraction !== Number(record.startDayFraction) || nextEndFraction !== Number(record.endDayFraction);
+    if (record.employee && creditFieldsChanged && chargesServiceCredits({ leaveType: nextType, payType: nextPayType })) {
+      const problem = await checkServiceCredits({
         employee: record.employee,
-        leave: { id: record.id, startDate: nextStartDate, endDate: nextEndDate, startDayFraction: nextStartFraction, endDayFraction: nextEndFraction, status: nextStatus },
+        leave: { id: record.id, leaveType: nextType, payType: nextPayType, startDate: nextStartDate, endDate: nextEndDate, startDayFraction: nextStartFraction, endDayFraction: nextEndFraction, status: nextStatus },
         excludeId: record.id
       });
       if (problem) return res.status(400).json({ message: problem });
@@ -274,13 +356,12 @@ export const updateLeaveRecord = async (req, res) => {
       if (problem) return res.status(400).json({ message: problem });
     }
 
-    const nextPayType = req.body?.payType === undefined ? record.payType : (req.body.payType === "without_pay" ? "without_pay" : "with_pay");
     await record.update({
       status: nextStatus,
       leaveType: nextType,
       startDate: nextStartDate,
       endDate: nextEndDate,
-      payType: ALWAYS_PAID.includes(nextType) ? "with_pay" : nextPayType,
+      payType: nextPayType,
       startDayFraction: nextStartFraction,
       endDayFraction: nextEndFraction,
       reason: req.body?.reason === undefined ? record.reason : String(req.body.reason || "").trim() || null

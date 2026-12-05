@@ -64,6 +64,8 @@ const emptyForm = (mode = "range") => ({
  * (COC) earned for authorized overtime and used as Compensatory Time-Off
  * (CTO), per CSC-DBM Joint Circular No. 2, s. 2004 (amended by JC 2-A, s. 2005).
  */
+const USAGE_LABELS = { cto: "CTO", annual: "Vacation leave with pay", sick: "Sick leave with pay", emergency: "Emergency leave with pay", other: "Other leave with pay" };
+
 export default function ServiceCredits() {
   const API = import.meta.env.VITE_API_URL;
   const authUser = getAuthUserFromToken();
@@ -266,7 +268,7 @@ export default function ServiceCredits() {
               )}
               <li>At most <strong>{rules.monthlyCap} hours</strong> can be earned in a month and the balance can never be more than <strong>{rules.balanceCap} hours</strong>. Any COC above that is forfeited.</li>
               <li>
-                COC is used as <strong>CTO</strong> (time-off with full pay) in half or whole days, up to {rules.ctoMaxConsecutiveDays} consecutive workdays. Record it in <Link to="/leaves" className="font-medium underline">Leave Tracking</Link> as &quot;Compensatory time-off (CTO)&quot;. Payroll then counts those days as paid.
+                COC is used as <strong>CTO</strong> (time-off with full pay) in half or whole days, up to {rules.ctoMaxConsecutiveDays} consecutive workdays. Record it in <Link to="/leaves" className="font-medium underline">Leave Tracking</Link> as &quot;Compensatory time-off (CTO)&quot;. Vacation, sick, emergency and other leave filed <strong>with pay</strong> is also paid from this balance; it cannot be filed with pay without enough credits. Payroll then counts those days as paid.
               </li>
               <li>COC must be used by the end of the year after it was earned, or it lapses. It cannot be converted to cash, added to vacation/sick leave, or used to cover tardiness or undertime.</li>
             </ol>
@@ -387,7 +389,7 @@ export default function ServiceCredits() {
                         ["Balance", formatDays(summary.balanceDays), `${formatHours(summary.balance)} · room for ${formatHours(summary.balanceRoom)} more`],
                         ["Earned this month", `${formatHours(summary.earnedThisMonth)} / ${rules.monthlyCap} h`, `${formatHours(summary.monthRoom)} more can be earned`],
                         ["Lapses on Dec 31", formatHours(summary.expiringThisYear), summary.expiringThisYear > 0 ? "use it as CTO before year-end" : "nothing lapses this year"],
-                        ["Used as CTO", formatHours(summary.used), `${formatHours(summary.expired)} lapsed · ${formatHours(summary.forfeited)} forfeited`]
+                        ["Used (CTO and leave with pay)", formatHours(summary.used), `${formatHours(summary.expired)} lapsed · ${formatHours(summary.forfeited)} forfeited`]
                       ].map(([label, value, hint]) => (
                         <div key={label} className={`p-4 ${isDarkMode ? "bg-slate-800" : "bg-white"}`}>
                           <dt className={`text-xs font-medium uppercase tracking-wide ${muted}`}>{label}</dt>
@@ -399,7 +401,7 @@ export default function ServiceCredits() {
 
                     {summary.uncovered > 0 && (
                       <p role="alert" className={`border-b px-5 py-3 text-sm ${rule} ${warnText}`}>
-                        {formatHours(summary.uncovered)} of CTO has no COC behind it (COC was edited or deleted after the CTO was approved). Review the CTO in Leave Tracking.
+                        {formatHours(summary.uncovered)} of CTO or leave with pay has no service credits behind it (credits were edited or deleted after the leave was approved). Review it in Leave Tracking.
                       </p>
                     )}
 
@@ -588,23 +590,23 @@ export default function ServiceCredits() {
                       </div>
 
                       <div className="mb-3 mt-6 flex flex-wrap items-center justify-between gap-2">
-                        <h3 className={`font-semibold ${strong}`}>Compensatory time-off taken</h3>
-                        <Link to="/leaves" className={`text-sm font-medium underline ${isDarkMode ? "text-emerald-300" : "text-emerald-700"}`}>Add CTO in Leave Tracking</Link>
+                        <h3 className={`font-semibold ${strong}`}>Used: CTO and leave with pay</h3>
+                        <Link to="/leaves" className={`text-sm font-medium underline ${isDarkMode ? "text-emerald-300" : "text-emerald-700"}`}>File leave in Leave Tracking</Link>
                       </div>
                       {usages.length === 0 ? (
-                        <p className={`text-sm ${muted}`}>No CTO yet.</p>
+                        <p className={`text-sm ${muted}`}>No CTO or leave with pay yet.</p>
                       ) : (
                         <ul className={`divide-y rounded-lg border text-sm ${rule} ${isDarkMode ? "divide-slate-700" : "divide-slate-200"}`}>
                           {[...usages].reverse().map((usage) => (
                             <li key={usage.leaveId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                               <span>
-                                <span className={`font-medium ${strong}`}>{formatDate(usage.startDate)}{usage.endDate !== usage.startDate ? ` – ${formatDate(usage.endDate)}` : ""}</span>
-                                <span className={muted}> · {usage.days} day{usage.days === 1 ? "" : "s"}{usage.reason ? ` · ${usage.reason}` : ""}</span>
+                                <span className={`font-medium ${strong}`}>{USAGE_LABELS[usage.leaveType] || "CTO"}</span>
+                                <span className={muted}> · {formatDate(usage.startDate)}{usage.endDate !== usage.startDate ? ` – ${formatDate(usage.endDate)}` : ""} · {usage.days} day{usage.days === 1 ? "" : "s"}{usage.reason ? ` · ${usage.reason}` : ""}</span>
                               </span>
                               <span className="text-right">
                                 <span className={`font-semibold tabular-nums ${strong}`}>{formatHours(usage.hours)}</span>
                                 <span className={`ml-2 rounded-full px-2 py-0.5 text-xs font-medium ${usage.status === "approved" ? (isDarkMode ? "bg-emerald-500/15 text-emerald-200" : "bg-emerald-100 text-emerald-800") : (isDarkMode ? "bg-amber-500/15 text-amber-200" : "bg-amber-100 text-amber-800")}`}>{usage.status === "approved" ? "Approved" : "Pending"}</span>
-                                {usage.uncovered > 0 && <span className={`block text-xs ${warnText}`}>{formatHours(usage.uncovered)} not covered by COC</span>}
+                                {usage.uncovered > 0 && <span className={`block text-xs ${warnText}`}>{formatHours(usage.uncovered)} not covered by service credits</span>}
                               </span>
                             </li>
                           ))}

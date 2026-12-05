@@ -17,7 +17,9 @@ import {
   sanitizeServiceCreditRange,
   serviceDaysBetween,
   normalizeServiceCreditSettings,
-  isRangeEntry
+  isRangeEntry,
+  chargesServiceCredits,
+  validateChargedLeaveRequest
 } from "../utils/serviceCredits.js";
 import { OFFICIAL_TIME_PRESETS } from "../utils/officialTime.js";
 
@@ -89,15 +91,15 @@ test("CTO requests: coverage, half/whole days, 5 consecutive days and enough COC
   assert.match(validateCtoRequest({ leave: cto(null, "2026-11-09", "2026-11-09", { startDayFraction: 0.25, endDayFraction: 0.25 }), entries, schedule: standard, employeeCategory: "regular" }).join(" "), /blocks of 4 or 8 hours/);
   assert.match(validateCtoRequest({ leave: cto(null, "2026-11-09", "2026-11-16"), entries, schedule: standard, employeeCategory: "regular" }).join(" "), /at most 5 consecutive/);
   const tooMuch = validateCtoRequest({ leave: cto(null, "2026-11-09", "2026-11-12"), entries, schedule: standard, employeeCategory: "regular" });
-  assert.match(tooMuch.join(" "), /needs 32 hours but only 24 hours/);
+  assert.match(tooMuch.join(" "), /needs 4 days \(32 h\) but only 3 days \(24 h\)/);
 
   // COC earned after the CTO date cannot pay for it.
   const early = validateCtoRequest({ leave: cto(null, "2026-10-01"), entries, schedule: standard, employeeCategory: "regular" });
-  assert.match(early.join(" "), /Not enough COC/);
+  assert.match(early.join(" "), /Not enough service credits/);
 
   // A later CTO already booked keeps its hours: a new earlier one cannot take them.
   const booked = [cto(5, "2026-11-23", "2026-11-25")]; // 24 h
-  assert.match(validateCtoRequest({ leave: cto(null, "2026-11-16"), entries, otherCtoLeaves: booked, schedule: standard, employeeCategory: "regular" }).join(" "), /Not enough COC/);
+  assert.match(validateCtoRequest({ leave: cto(null, "2026-11-16"), entries, otherCtoLeaves: booked, schedule: standard, employeeCategory: "regular" }).join(" "), /Not enough service credits/);
   // A rejected request is not checked against the balance.
   assert.deepEqual(validateCtoRequest({ leave: cto(null, "2026-11-16", "2026-11-16", { status: "rejected" }), entries, otherCtoLeaves: booked, schedule: standard, employeeCategory: "regular" }), []);
   assert.equal(cocBalanceOn({ entries, ctoLeaves: booked, schedule: standard, date: "2026-11-30" }), 0);
@@ -156,4 +158,38 @@ test("the service credit entry method setting defaults to date range", () => {
   assert.deepEqual(normalizeServiceCreditSettings({ entryMethod: "toString" }), { entryMethod: "date_range" });
   assert.equal(isRangeEntry({ dayType: "service_days" }), true);
   assert.equal(isRangeEntry({ dayType: "rest_day" }), false);
+});
+
+test("leave with pay (vacation, sick, emergency, other) uses service credits; wellness, maternity, paternity and without pay do not", () => {
+  assert.equal(chargesServiceCredits({ leaveType: "cto" }), true);
+  assert.equal(chargesServiceCredits({ leaveType: "annual", payType: "with_pay" }), true);
+  assert.equal(chargesServiceCredits({ leaveType: "sick" }), true);
+  assert.equal(chargesServiceCredits({ leaveType: "annual", payType: "without_pay" }), false);
+  assert.equal(chargesServiceCredits({ leaveType: "wellness", payType: "with_pay" }), false);
+  assert.equal(chargesServiceCredits({ leaveType: "maternity", payType: "with_pay" }), false);
+  assert.equal(chargesServiceCredits({ leaveType: "paternity", payType: "with_pay" }), false);
+});
+
+test("leave with pay is checked against the service credit balance and draws from it", () => {
+  const entries = [{ id: 1, workDate: "2026-11-07", endDate: "2026-11-08", days: 2, dayType: "service_days", hoursRendered: 16 }];
+  const vl = (id, startDate, endDate = startDate, extra = {}) => ({ id, leaveType: "annual", payType: "with_pay", startDate, endDate, startDayFraction: 1, endDayFraction: 1, status: "approved", ...extra });
+  const check = (leave, otherLeaves = [], employeeCategory = "regular") => validateChargedLeaveRequest({ leave, entries, otherLeaves, schedule: standard, employeeCategory });
+  // 2 days of credits: a 2-day vacation leave is fine, 3 days is not.
+  assert.deepEqual(check(vl("new", "2026-12-07", "2026-12-08")), []);
+  assert.match(check(vl("new", "2026-12-07", "2026-12-09")).join(" "), /needs 3 days \(24 h\) but only 2 days \(16 h\) are available.*without pay/);
+  // Other leaves (CTO or with pay) share the same balance.
+  assert.match(check(vl("new", "2026-12-14"), [vl(9, "2026-12-07", "2026-12-08")]).join(" "), /only 0 days \(0 h\) are available/);
+  assert.deepEqual(check(vl("new", "2026-12-14", "2026-12-14", { startDayFraction: 0.5, endDayFraction: 0.5 }), [vl(9, "2026-12-07")]), []);
+  // Credits earned after the leave date do not count.
+  assert.match(check(vl("new", "2026-11-05")).join(" "), /Not enough service credits/);
+  // Without pay, rejected, wellness: no check.
+  assert.deepEqual(check(vl("new", "2026-12-07", "2026-12-11", { payType: "without_pay" })), []);
+  assert.deepEqual(check(vl("new", "2026-12-07", "2026-12-11", { status: "rejected" })), []);
+  assert.deepEqual(check({ ...vl("new", "2026-12-07", "2026-12-11"), leaveType: "wellness" }), []);
+  // JO/COS have no service credits.
+  assert.match(check(vl("new", "2026-12-07"), [], "cos").join(" "), /job order and contract of service.*without pay/);
+  // The ledger draws them like CTO.
+  const ledger = buildCocLedger({ entries, ctoLeaves: [vl(9, "2026-12-07"), { ...vl(10, "2026-12-08"), leaveType: "cto" }], schedule: standard });
+  assert.equal(ledger.balance, 0);
+  assert.deepEqual(ledger.usages.map((usage) => [usage.leaveType, usage.hours]), [["annual", 8], ["cto", 8]]);
 });

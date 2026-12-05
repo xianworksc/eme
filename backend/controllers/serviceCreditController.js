@@ -14,6 +14,8 @@ import {
   CTO_MAX_CONSECUTIVE_DAYS,
   buildCocLedger,
   cocCreditHours,
+  SERVICE_CREDIT_LEAVE_TYPES,
+  chargesServiceCredits,
   hoursPerDayOf,
   isCocCovered,
   isRangeEntry,
@@ -79,8 +81,12 @@ const serializeEntry = (entry) => {
   };
 };
 
+// A leave that uses service credits: CTO, or vacation/sick/emergency/other
+// leave filed with pay.
 const serializeCto = (leave) => ({
   id: leave.id,
+  leaveType: leave.leaveType,
+  payType: leave.payType || "with_pay",
   startDate: String(leave.startDate).slice(0, 10),
   endDate: String(leave.endDate).slice(0, 10),
   startDayFraction: Number(leave.startDayFraction ?? 1),
@@ -93,13 +99,15 @@ const loadCredits = async (userIds) => {
   const [entries, ctoLeaves] = await Promise.all([
     CompensatoryCredit.findAll({ where: { userId: { [Op.in]: userIds } }, order: [["workDate", "ASC"], ["id", "ASC"]] }),
     LeaveRecord.findAll({
-      where: { userId: { [Op.in]: userIds }, leaveType: "cto" },
+      where: { userId: { [Op.in]: userIds }, leaveType: { [Op.in]: SERVICE_CREDIT_LEAVE_TYPES } },
       order: [["startDate", "ASC"], ["id", "ASC"]]
     })
   ]);
   const byUser = new Map(userIds.map((id) => [id, { entries: [], ctoLeaves: [] }]));
   entries.forEach((entry) => byUser.get(entry.userId)?.entries.push(serializeEntry(entry)));
-  ctoLeaves.forEach((leave) => byUser.get(leave.userId)?.ctoLeaves.push(serializeCto(leave)));
+  ctoLeaves
+    .filter((record) => chargesServiceCredits({ leaveType: record.leaveType, payType: record.payType }))
+    .forEach((record) => byUser.get(record.userId)?.ctoLeaves.push(serializeCto(record)));
   return byUser;
 };
 

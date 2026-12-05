@@ -51,3 +51,38 @@ textarea,
 select {
 	font: inherit;
 }
+
+/* Payslip printing: only the payslip document is printed, without the app
+   chrome, in black on white regardless of the active theme. */
+@media print {
+  html:has(body.printing-payslip),
+  body.printing-payslip {
+    background: #fff !important;
+  }
+
+  body.printing-payslip * {
+    visibility: hidden !important;
+  }
+
+  body.printing-payslip .payslip-document,
+  body.printing-payslip .payslip-document * {
+    visibility: visible !important;
+    color: #000 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  body.printing-payslip .payslip-document {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    max-width: none !important;
+    border: 0 !important;
+    margin: 0 !important;
+  }
+
+  body.printing-payslip .payslip-no-print {
+    display: none !important;
+  }
+}

@@ -19,6 +19,8 @@ const AdminUsers = lazy(() => import("./pages/AdminUsers"));
 const SalarySchedule = lazy(() => import("./pages/SalarySchedule"));
 const OfficialTime = lazy(() => import("./pages/OfficialTime"));
 const AccountingManagement = lazy(() => import("./pages/AccountingManagement"));
+const BatchPayroll = lazy(() => import("./pages/BatchPayroll"));
+const MyPayslips = lazy(() => import("./pages/MyPayslips"));
 const prefersDark = () => (localStorage.getItem("theme") || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
 
 export default function App() {
@@ -129,6 +131,26 @@ export default function App() {
           element={(
             <ProtectedRoute allowedRoles={["admin", "hr"]}>
               <LeaveManagement />
+            </ProtectedRoute>
+          )}
+        />
+        <Route
+          path="/payroll/batch"
+          element={(
+            <ProtectedRoute allowedRoles={["admin", "hr", "accounting"]}>
+              <Suspense fallback={<PageSkeleton dark={prefersDark()} type="dashboard" />}>
+                <BatchPayroll />
+              </Suspense>
+            </ProtectedRoute>
+          )}
+        />
+        <Route
+          path="/my-payslips"
+          element={(
+            <ProtectedRoute allowedRoles={["staff", "hr", "accounting"]}>
+              <Suspense fallback={<PageSkeleton dark={prefersDark()} type="dashboard" />}>
+                <MyPayslips />
+              </Suspense>
             </ProtectedRoute>
           )}
         />

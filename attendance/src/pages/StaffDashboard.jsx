@@ -150,6 +150,11 @@ export default function StaffDashboard() {
   }, [attendanceRefreshKey, attendanceMonth]);
 
   const handleMarkNotificationRead = async (notification) => {
+    // Payslip notifications open the employee's payslips.
+    if (notification.type === "payslip") {
+      navigate("/my-payslips");
+    }
+
     if (notification.isRead) {
       return;
     }

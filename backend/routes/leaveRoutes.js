@@ -7,7 +7,8 @@ import {
   updateLeaveRecord,
   deleteLeaveRecord,
   getMyLeaves,
-  getWellnessBalance
+  getWellnessBalance,
+  checkLeaveServiceCredits
 } from "../controllers/leaveController.js";
 
 const router = express.Router();
@@ -15,6 +16,7 @@ const router = express.Router();
 router.get("/me", auth, getMyLeaves);
 router.use(auth, adminOrHrOnly);
 router.get("/wellness", getWellnessBalance);
+router.post("/credit-check", checkLeaveServiceCredits);
 router.get("/", listLeaveRecords);
 router.post("/", createLeaveRecord);
 router.put("/:id", updateLeaveRecord);

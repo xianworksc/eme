@@ -56,6 +56,18 @@ export const isRangeEntry = (entry) => entry?.dayType === "service_days";
 export const COC_BEGINNING_BALANCE_MAX = 120;
 export const COC_COVERED_CATEGORIES = ["regular"];
 
+// Leave filed "with pay" that is paid from the service credit balance, like
+// CTO. Wellness, maternity and paternity leave have their own entitlements
+// and do not use service credits.
+export const CHARGED_LEAVE_TYPES = ["annual", "sick", "emergency", "other"];
+export const SERVICE_CREDIT_LEAVE_TYPES = ["cto", ...CHARGED_LEAVE_TYPES];
+/** Whether a leave record uses service credits (CTO, or charged leave with pay). */
+export const chargesServiceCredits = (leave) => {
+  const type = String(leave?.leaveType || "cto");
+  if (type === "cto") return true;
+  return CHARGED_LEAVE_TYPES.includes(type) && String(leave?.payType || "with_pay") === "with_pay";
+};
+
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const round2 = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 const dateOnly = (value) => String(value || "").slice(0, 10);
@@ -216,6 +228,7 @@ export const buildCocLedger = ({ entries = [], ctoLeaves = [], schedule, asOf })
       }
       usages.push({
         leaveId: leave.id,
+        leaveType: leave.leaveType || "cto",
         startDate: dateOnly(leave.startDate),
         endDate: dateOnly(leave.endDate || leave.startDate),
         status: leave.status || "approved",
@@ -274,26 +287,59 @@ export const validateCtoRequest = ({ leave, entries = [], otherCtoLeaves = [], s
   if (fractions.some((value) => value !== 1 && value !== 0.5)) {
     errors.push("CTO is taken in blocks of 4 or 8 hours: choose a half or whole day.");
   }
-  const { days, hours } = ctoUsage(leave, schedule);
+  const { days } = ctoUsage(leave, schedule);
   if (days <= 0) errors.push("The CTO dates have no workdays in the employee's official time.");
   let workdays = 0;
   eachDate(leave.startDate, leave.endDate, (key, date) => { if (isWorkDay(schedule, date)) workdays += 1; });
   if (workdays > CTO_MAX_CONSECUTIVE_DAYS) {
     errors.push(`CTO can be taken for at most ${CTO_MAX_CONSECUTIVE_DAYS} consecutive workdays at a time.`);
   }
-  if (["approved", "pending"].includes(String(leave.status || "approved")) && hours > 0) {
-    // The whole ledger with and without this CTO: it must not leave this or
-    // any later CTO without enough COC (credits earned later do not count).
-    const others = otherCtoLeaves.filter((other) => ["approved", "pending"].includes(String(other.status || "approved")));
-    const without = buildCocLedger({ entries, ctoLeaves: others, schedule });
-    const withThis = buildCocLedger({ entries, ctoLeaves: [...others, { ...leave, id: leave.id ?? "new", status: leave.status || "approved" }], schedule });
-    if (withThis.uncovered > without.uncovered + 0.001) {
-      const start = dateOnly(leave.startDate);
-      const available = cocBalanceOn({ entries, ctoLeaves: others, schedule, date: start });
-      errors.push(`Not enough COC: this CTO needs ${hours} hours but only ${Math.min(available, Math.max(0, round2(hours - (withThis.uncovered - without.uncovered))))} hours are available for it on ${start}.`);
-    }
-  }
+  const shortfall = serviceCreditShortfall({ leave, entries, otherLeaves: otherCtoLeaves, schedule, what: "this CTO" });
+  if (shortfall) errors.push(shortfall);
   return errors;
+};
+
+/**
+ * "" when the employee's service credits cover `leave` (CTO or charged leave
+ * with pay), otherwise the problem. The whole ledger is compared with and
+ * without the leave: it must not leave this or any later leave without
+ * enough credits (credits earned after the leave date do not count).
+ * `otherLeaves` are the employee's other leaves that use service credits.
+ */
+export const serviceCreditShortfall = ({ leave, entries = [], otherLeaves = [], schedule, what = "this leave" }) => {
+  if (!["approved", "pending"].includes(String(leave.status || "approved"))) return "";
+  const { hours } = ctoUsage(leave, schedule);
+  if (hours <= 0) return "";
+  const others = otherLeaves.filter((other) => other.id !== leave.id && ["approved", "pending"].includes(String(other.status || "approved")));
+  const without = buildCocLedger({ entries, ctoLeaves: others, schedule });
+  const withThis = buildCocLedger({ entries, ctoLeaves: [...others, { ...leave, id: leave.id ?? "new", status: leave.status || "approved" }], schedule });
+  if (withThis.uncovered <= without.uncovered + 0.001) return "";
+  const start = dateOnly(leave.startDate);
+  const perDay = hoursPerDayOf(schedule);
+  const available = Math.max(0, Math.min(
+    cocBalanceOn({ entries, ctoLeaves: others, schedule, date: start }),
+    round2(hours - (withThis.uncovered - without.uncovered))
+  ));
+  const asDays = (value) => `${round2(value / perDay)} day${round2(value / perDay) === 1 ? "" : "s"} (${round2(value)} h)`;
+  return `Not enough service credits: ${what} needs ${asDays(hours)} but only ${asDays(available)} ${round2(available / perDay) === 1 ? "is" : "are"} available on ${start}.`;
+};
+
+/**
+ * Checks leave filed with pay that is paid from service credits (vacation,
+ * sick, emergency or other leave). Returns a list of problems (empty =
+ * allowed); HR can file the days without credits as leave without pay.
+ */
+export const validateChargedLeaveRequest = ({ leave, entries = [], otherLeaves = [], schedule, employeeCategory }) => {
+  if (!chargesServiceCredits(leave)) return [];
+  if (!["approved", "pending"].includes(String(leave.status || "approved"))) return [];
+  const withoutPay = "File it as leave without pay instead.";
+  if (!isCocCovered(employeeCategory)) {
+    return [`Leave with pay is paid from service credits, and job order and contract of service workers have none. ${withoutPay}`];
+  }
+  const { days } = ctoUsage(leave, schedule);
+  if (days <= 0) return ["The leave dates have no workdays in the employee's official time."];
+  const shortfall = serviceCreditShortfall({ leave, entries, otherLeaves, schedule });
+  return shortfall ? [`${shortfall} ${withoutPay}`] : [];
 };
 
 /** Calendar days from `start` to `end`, inclusive (0 if invalid). */

@@ -4,7 +4,7 @@ import { CalendarDays, Check, Clock3, LoaderCircle, LogOut, Menu, Plus, Search, 
 import { clearAuthSession, getAuthToken, getAuthUserFromToken } from "../utils/authSession";
 import SidebarBranding from "../components/SidebarBranding";
 import SidebarNav from "../components/SidebarNav";
-import { fetchServiceCredits, fetchWellnessBalance, formatDays, formatHours } from "../utils/serviceCredits";
+import { chargesServiceCredits, checkLeaveCredits, fetchServiceCredits, fetchWellnessBalance, formatDays, formatHours } from "../utils/serviceCredits";
 
 const LEAVE_TYPES = [
   ["annual", "Annual leave"], ["sick", "Sick leave"], ["emergency", "Emergency leave"],
@@ -38,10 +38,12 @@ export default function LeaveManagement() {
     userId: "", leaveType: "annual", status: "approved", payType: "with_pay", startDayFraction: 1, endDayFraction: 1, startDate: "", endDate: "", reason: ""
   });
 
-  // COC balance of the chosen employee while a CTO is being entered.
+  // Service credit balance of the chosen employee while a CTO or a leave with
+  // pay (paid from service credits) is being entered.
+  const usesCredits = chargesServiceCredits(form);
   const [cocBalance, setCocBalance] = useState(null);
   useEffect(() => {
-    if (form.leaveType !== "cto" || !form.userId) {
+    if (!usesCredits || !form.userId) {
       setCocBalance(null);
       return undefined;
     }
@@ -51,7 +53,30 @@ export default function LeaveManagement() {
       .then((data) => { if (!cancelled) setCocBalance({ covered: data.employee.covered, balance: data.summary.balance, hoursPerDay: data.officialTime.hoursPerDay, expiring: data.summary.expiringThisYear }); })
       .catch((err) => { if (!cancelled) setCocBalance({ error: err.message }); });
     return () => { cancelled = true; };
-  }, [API, form.leaveType, form.userId]);
+  }, [API, usesCredits, form.userId]);
+
+  // Before saving, check that the service credits cover the chosen dates.
+  const [creditCheck, setCreditCheck] = useState(null);
+  const { userId: checkUserId, leaveType: checkType, payType: checkPay, startDate: checkStart, endDate: checkEnd, startDayFraction: checkStartFraction, endDayFraction: checkEndFraction, status: checkStatus } = form;
+  useEffect(() => {
+    if (!usesCredits || !checkUserId || !checkStart || checkStatus === "rejected" || (checkEnd && checkEnd < checkStart)) {
+      setCreditCheck(null);
+      return undefined;
+    }
+    let cancelled = false;
+    setCreditCheck({ loading: true });
+    const timer = setTimeout(() => {
+      checkLeaveCredits(API, {
+        userId: checkUserId, leaveType: checkType, payType: checkPay, startDate: checkStart, endDate: checkEnd || checkStart,
+        startDayFraction: checkStartFraction, endDayFraction: checkEndFraction, status: checkStatus
+      })
+        .then((data) => { if (!cancelled) setCreditCheck(data); })
+        .catch((err) => { if (!cancelled) setCreditCheck({ error: err.message }); });
+    }, 300);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [API, usesCredits, checkUserId, checkType, checkPay, checkStart, checkEnd, checkStartFraction, checkEndFraction, checkStatus]);
+  const creditsBlocked = Boolean(creditCheck && !creditCheck.loading && !creditCheck.error && creditCheck.charged && !creditCheck.ok);
+  const switchToWithoutPay = form.leaveType !== "cto" && creditsBlocked;
 
   // Wellness leave left in the year of the start date (5 days a year).
   const wellnessYear = (form.startDate || new Date().toISOString()).slice(0, 4);
@@ -113,6 +138,10 @@ export default function LeaveManagement() {
 
   const submitLeave = async (event) => {
     event.preventDefault();
+    if (creditsBlocked) {
+      setError(creditCheck.message);
+      return;
+    }
     setSaving(true);
     setError("");
     setNotice("");
@@ -305,13 +334,38 @@ export default function LeaveManagement() {
                   <p className="mt-0.5 text-xs">CSC MC No. 01, s. 2026: up to 3 consecutive days at a time, filed at least 5 days ahead (emergencies: on return). Unused days lapse at year-end and cannot be converted to cash. Keep mental health details out of the note.</p>
                 </div>
               ) : (
-                <label className="mb-3 block text-sm font-medium">Pay classification<select value={form.payType} onChange={(event) => setForm({ ...form, payType: event.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"><option value="with_pay">With pay (uses leave credits)</option><option value="without_pay">Leave without pay</option></select></label>
+                <>
+                  <label className="mb-3 block text-sm font-medium">Pay classification<select value={form.payType} onChange={(event) => setForm({ ...form, payType: event.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"><option value="with_pay">With pay (uses service credits)</option><option value="without_pay">Leave without pay</option></select></label>
+                  {usesCredits && (
+                    <div className="mb-3 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2.5 text-sm text-teal-900" role="status">
+                      <p className="font-medium">Paid from service credits</p>
+                      <p className="mt-0.5">
+                        {!form.userId ? "Select an employee to see their service credits."
+                          : !cocBalance || cocBalance.loading ? "Checking service credits…"
+                          : cocBalance.error ? cocBalance.error
+                          : !cocBalance.covered ? "Job order and contract of service workers have no service credits; file this as leave without pay."
+                          : `Balance: ${formatDays(cocBalance.balance / cocBalance.hoursPerDay)} (${formatHours(cocBalance.balance)})${cocBalance.expiring > 0 ? ` · ${formatHours(cocBalance.expiring)} lapse on Dec 31` : ""}.`}
+                      </p>
+                      <p className="mt-0.5 text-xs">Approved and pending leave with pay is deducted from the balance, earliest-expiring credits first. <Link to="/service-credits" className="underline">Service Credits</Link></p>
+                    </div>
+                  )}
+                </>
               )}
               <div className="mb-3 grid grid-cols-2 gap-3"><label className="text-sm font-medium">Start day portion<select value={form.startDayFraction} onChange={(event) => setForm({ ...form, startDayFraction: Number(event.target.value) })} className="mt-1 w-full rounded-xl border border-slate-200 px-2 py-2.5"><option value={1}>Full day</option><option value={0.5}>Half day</option></select></label><label className="text-sm font-medium">End day portion<select value={form.endDayFraction} onChange={(event) => setForm({ ...form, endDayFraction: Number(event.target.value) })} className="mt-1 w-full rounded-xl border border-slate-200 px-2 py-2.5"><option value={1}>Full day</option><option value={0.5}>Half day</option></select></label></div>
               <div className="mb-3 grid grid-cols-2 gap-3"><label className="text-sm font-medium">Start date<input required type="date" value={form.startDate} onChange={(event) => setForm({ ...form, startDate: event.target.value })} className="mt-1 w-full min-w-0 rounded-xl border border-slate-200 px-2 py-2.5" /></label><label className="text-sm font-medium">End date<input required type="date" min={form.startDate || undefined} value={form.endDate} onChange={(event) => setForm({ ...form, endDate: event.target.value })} className="mt-1 w-full min-w-0 rounded-xl border border-slate-200 px-2 py-2.5" /></label></div>
+              {usesCredits && creditCheck && !creditCheck.loading && (creditCheck.error || creditCheck.charged) && (
+                <div className={`mb-3 rounded-xl border px-3 py-2.5 text-sm ${creditCheck.ok ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-rose-200 bg-rose-50 text-rose-900"}`} role={creditCheck.ok ? "status" : "alert"}>
+                  {creditCheck.error ? <p>{creditCheck.error}</p>
+                    : creditCheck.ok ? <p>Covered: these dates use {formatDays(creditCheck.neededDays)} ({formatHours(creditCheck.neededHours)}) of service credits.</p>
+                    : <p>{creditCheck.message}</p>}
+                  {switchToWithoutPay && (
+                    <button type="button" onClick={() => setForm({ ...form, payType: "without_pay" })} className="mt-2 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-sm font-semibold text-rose-800 hover:bg-rose-100">Change to leave without pay</button>
+                  )}
+                </div>
+              )}
               <label className="mb-3 block text-sm font-medium">Status<select value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"><option value="approved">Approved</option><option value="pending">Pending review</option><option value="rejected">Rejected</option></select></label>
               <label className="mb-4 block text-sm font-medium">Note (optional)<textarea rows="3" value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })} className="mt-1 w-full resize-y rounded-xl border border-slate-200 px-3 py-2.5" placeholder={form.leaveType === "wellness" ? "Optional; the reason is confidential" : "Add a short note"} /></label>
-              <button disabled={saving || employees.length === 0} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">{saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}{saving ? "Saving…" : "Save leave record"}</button>
+              <button disabled={saving || employees.length === 0 || creditsBlocked || Boolean(creditCheck?.loading)} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">{saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}{saving ? "Saving…" : "Save leave record"}</button>
               <p className="mt-3 flex gap-2 text-sm leading-5 text-slate-500"><Clock3 className="mt-0.5 h-4 w-4 shrink-0" />Only approved leave dates are excluded from absence forecasting.</p>
             </form>
           </div>

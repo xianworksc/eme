@@ -129,7 +129,7 @@ export default function MyLeaveCredits() {
                 <div className={`rounded-xl p-2.5 ${isDarkMode ? "bg-emerald-500/15 text-emerald-300" : "bg-emerald-50 text-emerald-700"}`}><Hourglass className="h-5 w-5" /></div>
                 <div className="min-w-0 flex-1">
                   <h2 id="credits-heading" className={`font-semibold ${strong}`}>Service credits</h2>
-                  <p className={`text-xs ${muted}`}>Used as compensatory time-off (CTO) with full pay</p>
+                  <p className={`text-xs ${muted}`}>Pays for CTO and for leave filed with pay</p>
                 </div>
               </div>
               {!creditsCovered ? (
@@ -140,7 +140,7 @@ export default function MyLeaveCredits() {
                     {formatDays(summary.balanceDays)} <span className={`text-base font-normal ${muted}`}>available ({formatHours(summary.balance)})</span>
                   </p>
                   <p className={`mt-1 text-sm ${muted}`}>
-                    {formatHours(summary.used)} used as CTO · 1 day = {formatHours(hoursPerDay)}
+                    {formatHours(summary.used)} used (CTO and leave with pay) · 1 day = {formatHours(hoursPerDay)}
                   </p>
                   {summary.expiringThisYear > 0 && (
                     <p className={`mt-2 text-sm ${isDarkMode ? "text-amber-300" : "text-amber-700"}`}>

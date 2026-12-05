@@ -453,3 +453,47 @@ html[data-ui-theme="adminlte"] .ui-nav-role strong {
 html[data-ui-theme="adminlte"] .ui-nav-group ul > li + li {
 	margin-top: 0.2rem;
 }
+
+/* Collapsible sidebar groups ("nav-treeview"), e.g. Employees → Directory /
+   Accounts & Access / Batch Upload */
+html[data-ui-theme="adminlte"] .ui-nav-toggle.is-current {
+	background-color: rgba(255, 255, 255, 0.08);
+	color: #fff;
+}
+
+html[data-ui-theme="adminlte"] .ui-nav-tree.is-open > .ui-nav-toggle {
+	color: #fff;
+}
+
+html[data-ui-theme="adminlte"] .ui-nav-chevron {
+	margin-left: auto;
+	opacity: 0.75;
+}
+
+html[data-ui-theme="adminlte"] .ui-nav-submenu {
+	margin: 0.2rem 0 0.35rem;
+	padding: 0;
+	border-left: 0;
+}
+
+html[data-ui-theme="adminlte"] .ui-nav-submenu > li + li {
+	margin-top: 0.15rem;
+}
+
+html[data-ui-theme="adminlte"] .ui-nav-link.ui-nav-sublink {
+	padding: 0.4rem 1rem 0.4rem 2.35rem;
+	font-size: 0.93rem;
+}
+
+html[data-ui-theme="adminlte"] .ui-sidebar .ui-nav-sublink > span:first-child {
+	width: 0.4rem;
+	height: 0.4rem;
+	flex: 0 0 0.4rem;
+	border-radius: 9999px;
+	background-color: currentColor;
+	opacity: 0.6;
+}
+
+html[data-ui-theme="adminlte"] .ui-sidebar .ui-nav-sublink.is-active > span:first-child {
+	opacity: 1;
+}

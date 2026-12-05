@@ -81,7 +81,8 @@ app.use(cors({
   allowedHeaders: ["Content-Type","Authorization"]
 }));
 
-app.use(express.json());
+// Batch employee uploads send their rows as JSON.
+app.use(express.json({ limit: "5mb" }));
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
 /* ROUTES */

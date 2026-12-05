@@ -19,12 +19,24 @@ import {
 } from "../controllers/adminController.js";
 import { updateUserOfficialTime } from "../controllers/officialTimeController.js";
 
+import {
+  createEmployee,
+  getEmployeeFormOptions,
+  importEmployees,
+  resetEmployeePassword,
+  setUserRole
+} from "../controllers/employeeOnboardingController.js";
+
 const router = express.Router();
 
 router.use(auth);
 
 router.get("/users", adminOrHrOnly, getAllUsers);
 router.get("/employees", adminOrHrOnly, getEmployeeDirectory);
+router.get("/employees/options", adminOrHrOnly, getEmployeeFormOptions);
+router.post("/employees", adminOrHrOnly, createEmployee);
+router.post("/employees/import", adminOrHrOnly, importEmployees);
+router.put("/users/:id/reset-password", adminOrHrOnly, resetEmployeePassword);
 router.post("/users/import-csv", adminOrHrOnly, uploadUsersCsvFile.single("usersCsvFile"), importUsersFromCsv);
 router.put("/users/:id/ban", adminOrHrOnly, banUser);
 router.put("/users/:id/unban", adminOrHrOnly, unbanUser);
@@ -39,5 +51,6 @@ router.use(adminOnly);
 router.get("/forecasting/next-absence", getNextAbsenceForecast);
 router.put("/users/:id/message", sendMessageToUser);
 router.put("/users/:id/toggle-role", toggleUserRole);
+router.put("/users/:id/role", setUserRole);
 
 export default router;

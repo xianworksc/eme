@@ -7,7 +7,6 @@ import {
   FileSpreadsheet,
   LayoutDashboard,
   Settings,
-  Users,
   Wallet
 } from "lucide-react";
 
@@ -16,14 +15,25 @@ import {
 const PAGES = {
   adminDashboard: { label: "Dashboard", to: "/admin/dashboard", icon: LayoutDashboard, roles: ["admin"] },
   staffDashboard: { label: "Dashboard", to: "/staff/dashboard", icon: LayoutDashboard, roles: ["hr", "accounting", "staff"] },
-  employees: { label: "Employees", to: "/employees", icon: Contact, roles: ["admin", "hr"] },
+  // Employees and their login accounts are one record, so the directory,
+  // account access and batch upload live in one collapsible group.
+  employees: {
+    label: "Employees",
+    to: "/employees",
+    icon: Contact,
+    roles: ["admin", "hr"],
+    children: [
+      { label: "Directory", to: "/employees", exact: true },
+      { label: "Accounts & Access", to: "/employees/accounts" },
+      { label: "Batch Upload", to: "/employees/import" }
+    ]
+  },
   attendance: { label: "Attendance Records", to: "/attendance/records", icon: FileSpreadsheet, roles: ["admin", "hr"] },
   officialTime: { label: "Official Time", to: "/official-time", icon: CalendarClock, roles: ["admin", "hr"] },
   leaves: { label: "Leave Tracking", to: "/leaves", icon: CalendarDays, roles: ["admin", "hr"] },
   accounting: { label: "Payroll & Accounting", to: "/accounting", icon: Wallet, roles: ["admin", "accounting"] },
   salaryGrades: { label: "Salary Grades", to: "/salary-grades", icon: Banknote, roles: ["admin", "hr", "accounting"] },
   forecasting: { label: "Absence Forecasting", to: "/admin/forecasting", icon: BarChart3, roles: ["admin"] },
-  users: { label: "User Accounts", to: "/admin/users", icon: Users, roles: ["admin", "hr"] },
   settings: { label: "Settings", to: "/settings", icon: Settings, roles: ["admin", "hr", "accounting", "staff"] }
 };
 
@@ -35,7 +45,7 @@ const SECTIONS = [
   { id: "people", label: "People", items: ["employees"] },
   { id: "time", label: "Time & Attendance", items: ["attendance", "officialTime", "leaves", "forecasting"] },
   { id: "payroll", label: "Payroll", items: ["accounting", "salaryGrades"] },
-  { id: "system", label: "System", items: ["users", "settings"] }
+  { id: "system", label: "System", items: ["settings"] }
 ];
 
 export const ROLE_LABELS = {
@@ -68,8 +78,14 @@ export const getSidebarSections = (roleValue) => {
 
 /** Flat, ordered list of links for a role (kept for existing callers). */
 export const getSidebarNavigation = (roleValue) =>
-  getSidebarSections(roleValue).flatMap((section) => section.items);
+  getSidebarSections(roleValue).flatMap((section) => section.items.flatMap((item) => item.children || [item]));
 
-/** True when `pathname` belongs to the sidebar link `to`. */
-export const isNavItemActive = (pathname, to) =>
-  pathname === to || String(pathname || "").startsWith(`${to}/`);
+/** True when `pathname` belongs to the sidebar link `to` (`exact` = no sub-pages). */
+export const isNavItemActive = (pathname, to, exact = false) =>
+  pathname === to || (!exact && String(pathname || "").startsWith(`${to}/`));
+
+/** True when `pathname` is any page of a (possibly grouped) sidebar item. */
+export const isNavGroupActive = (pathname, item) =>
+  item.children
+    ? item.children.some((child) => isNavItemActive(pathname, child.to, child.exact))
+    : isNavItemActive(pathname, item.to);

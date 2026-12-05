@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { DEFAULT_DEDUCTION_TYPES, DEFAULT_MINIMUM_NET_PAY } from "./deductionTypes";
 import { getAuthToken } from "./authSession";
 
 // Organization branding (name, contact details, logos) and payslip settings
@@ -27,7 +28,9 @@ export const DEFAULT_PAYSLIP_SETTINGS = Object.freeze({
   certifiedByPosition: "",
   certifiedByLabel: "Certified correct",
   signatureUrl: null,
-  pera: { monthlyAmount: 2000, categories: ["regular"] }
+  pera: { monthlyAmount: 2000, categories: ["regular"] },
+  deductionTypes: DEFAULT_DEDUCTION_TYPES,
+  minimumNetPay: DEFAULT_MINIMUM_NET_PAY
 });
 
 export const EMPLOYEE_CATEGORY_OPTIONS = [

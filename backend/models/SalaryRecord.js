@@ -135,6 +135,13 @@ const SalaryRecord = sequelize.define(
     deductionOptions: jsonTextColumn("deductionOptions"),
     // Bases, employee/employer shares and tax detail used for this payslip.
     deductionBreakdown: jsonTextColumn("deductionBreakdown"),
+    // Loans and other standing deductions taken on this payslip
+    // [{ deductionId, typeId, label, group, reference, amount }]; their total
+    // is part of otherDeduction (the rest is a one-time "other" amount).
+    deductionItems: jsonTextColumn("deductionItems"),
+    // Standing deductions that could not be taken (net pay floor, or left
+    // out by the reviewer), printed as undeducted obligations.
+    undeductedItems: jsonTextColumn("undeductedItems"),
     // Government (employer) share of GSIS/PhilHealth/Pag-IBIG/SSS+EC.
     // Not deducted from the employee; kept for remittance reports.
     employerContribution: {

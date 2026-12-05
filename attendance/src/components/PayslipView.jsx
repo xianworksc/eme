@@ -1,6 +1,7 @@
 import { Globe, Mail, Phone, Printer } from "lucide-react";
 import { assetUrl, useOrganization, usePayslipSettings } from "../utils/organization";
 import { buildPayslipDocument, formatMoney, formatPayslipAmount, printPayslip } from "../utils/payroll";
+import { deductionTypesOf } from "../utils/deductionTypes";
 
 const cell = "border border-slate-700 px-2 py-[3px] align-top";
 
@@ -20,7 +21,7 @@ export default function PayslipView({ payslip, payslips, employee, isDarkMode, s
   const list = payslips?.length ? payslips : payslip ? [payslip] : [];
   if (!list.length) return null;
 
-  const doc = buildPayslipDocument(list);
+  const doc = buildPayslipDocument(list, { deductionTypes: deductionTypesOf(settings) });
   const first = doc.records[0];
   const name = String(employee?.CompleteName || first.employeeName || "").toUpperCase();
   const employeeNo = employee?.employeeBiometricId || first.employeeBiometricId || "";
@@ -181,6 +182,28 @@ export default function PayslipView({ payslip, payslips, employee, isDarkMode, s
               </tr>
             </tbody>
           </table>
+
+          {/* Loans on record that could not be deducted this month */}
+          {doc.undeducted.length > 0 && (
+            <table className="mt-3 w-full border-collapse text-[11px]">
+              <thead>
+                <tr className="payslip-shade bg-slate-100">
+                  <th colSpan={3} className={`${cell} text-left font-bold`}>
+                    UNDEDUCTED OBLIGATIONS <span className="font-normal">(not deducted from this payslip; pay the lender directly)</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {doc.undeducted.map((item, index) => (
+                  <tr key={`${item.label}-${index}`}>
+                    <td className={cell}>{item.label}{item.reference ? ` · ${item.reference}` : ""}{doc.records.length > 1 ? ` (${item.period})` : ""}</td>
+                    <td className={`${cell} text-slate-600`}>{item.reason}</td>
+                    <td className={`${cell} w-[16%] text-right tabular-nums`}>{formatPayslipAmount(item.amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
 
           {/* Signatures */}
           <div className="mt-6 grid grid-cols-2 gap-8 text-[12px]">

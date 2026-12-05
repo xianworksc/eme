@@ -5,7 +5,17 @@
 // can show it before anyone signs in.
 //
 // Payslip: who certifies payslips (name, position, optional signature) and
-// how PERA is paid (monthly amount and which employee categories get it).
+// how PERA is paid (monthly amount and which employee categories get it),
+// plus the loan / deduction lines printed on the payslip and the minimum net
+// take-home pay (see payslipDeductions.js).
+
+import {
+  DEFAULT_MINIMUM_NET_PAY,
+  normalizeDeductionTypes,
+  normalizeMinimumNetPay,
+  validateDeductionTypes,
+  validateMinimumNetPay
+} from "./payslipDeductions.js";
 
 export const ORGANIZATION_KEY = "organization";
 export const PAYSLIP_SETTINGS_KEY = "payslipSettings";
@@ -32,7 +42,11 @@ export const DEFAULT_PAYSLIP_SETTINGS = Object.freeze({
   signatureUrl: null,
   // PERA (Personnel Economic Relief Allowance): ₱2,000 a month for regular
   // government employees (DBM). Paid half per semi-monthly pay period.
-  pera: Object.freeze({ monthlyAmount: 2000, categories: Object.freeze(["regular"]) })
+  pera: Object.freeze({ monthlyAmount: 2000, categories: Object.freeze(["regular"]) }),
+  // Loan / deduction lines (GSIS, Pag-IBIG, bank and cooperative loans).
+  deductionTypes: Object.freeze(normalizeDeductionTypes([])),
+  // GAA: deductions may not bring the monthly net take-home pay below this.
+  minimumNetPay: DEFAULT_MINIMUM_NET_PAY
 });
 
 const LIMITS = {
@@ -107,7 +121,12 @@ export const normalizePera = (raw) => {
 /** Stored (or partial) payslip settings → complete, safe values. */
 export const normalizePayslipSettings = (raw) => {
   const input = parse(raw);
-  const result = { ...DEFAULT_PAYSLIP_SETTINGS, pera: normalizePera(input.pera) };
+  const result = {
+    ...DEFAULT_PAYSLIP_SETTINGS,
+    pera: normalizePera(input.pera),
+    deductionTypes: normalizeDeductionTypes(input.deductionTypes),
+    minimumNetPay: normalizeMinimumNetPay(input.minimumNetPay)
+  };
   for (const key of ["title", "certifiedByName", "certifiedByPosition", "certifiedByLabel"]) {
     if (input[key] !== undefined) result[key] = text(input[key]).slice(0, LIMITS[key]);
   }
@@ -141,6 +160,8 @@ export const validatePayslipSettings = (raw = {}) => {
     if (raw[key] !== undefined && text(raw[key]).length > LIMITS[key]) errors.push(`${key} must be at most ${LIMITS[key]} characters.`);
   }
   if (raw.signatureUrl && !imagePath(raw.signatureUrl)) errors.push("signatureUrl must be an uploaded image.");
+  if (raw.deductionTypes !== undefined) errors.push(...validateDeductionTypes(raw.deductionTypes));
+  if (raw.minimumNetPay !== undefined) errors.push(...validateMinimumNetPay(raw.minimumNetPay));
   if (raw.pera !== undefined) {
     if (!raw.pera || typeof raw.pera !== "object") errors.push("PERA settings are not valid.");
     const amount = Number(raw.pera?.monthlyAmount);

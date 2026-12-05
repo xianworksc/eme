@@ -10,6 +10,13 @@ import {
   previewPayrollBatch,
   releasePayrollBatch
 } from "../controllers/payrollBatchController.js";
+import {
+  createEmployeeDeduction,
+  deleteEmployeeDeduction,
+  listDeductionEmployees,
+  listEmployeeDeductions,
+  updateEmployeeDeduction
+} from "../controllers/employeeDeductionController.js";
 
 const router = express.Router();
 
@@ -23,5 +30,12 @@ router.post("/batch", auth, payrollPreparerOnly, createPayrollBatch);
 router.get("/batch/records", auth, payrollPreparerOnly, getPayrollBatchRecords);
 router.post("/batch/release", auth, payrollPreparerOnly, releasePayrollBatch);
 router.post("/batch/discard", auth, payrollPreparerOnly, discardPayrollDrafts);
+
+// Standing deductions (loans and other authorized deductions) per employee.
+router.get("/deductions/employees", auth, payrollPreparerOnly, listDeductionEmployees);
+router.get("/deductions", auth, payrollPreparerOnly, listEmployeeDeductions);
+router.post("/deductions", auth, payrollPreparerOnly, createEmployeeDeduction);
+router.put("/deductions/:id", auth, payrollPreparerOnly, updateEmployeeDeduction);
+router.delete("/deductions/:id", auth, payrollPreparerOnly, deleteEmployeeDeduction);
 
 export default router;

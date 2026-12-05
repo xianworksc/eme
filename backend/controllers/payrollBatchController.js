@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { Op } from "sequelize";
+import EmployeeDeduction from "../models/EmployeeDeduction.js";
 import SalaryRecord from "../models/SalaryRecord.js";
 import StaffNotification from "../models/StaffNotification.js";
 import User from "../models/User.js";
@@ -7,6 +8,7 @@ import { PAYROLL_PREPARER_ROLES } from "../middleware/payrollPreparerOnly.js";
 import { getDeductionSettings } from "../utils/deductionSettingsService.js";
 import { getPayslipSettings } from "../utils/organizationSettingsService.js";
 import { normalizeDeductionOptions } from "../utils/governmentDeductions.js";
+import { allocateStandingDeductions, isDeductionActive } from "../utils/payslipDeductions.js";
 import {
   applyBatchOverrides,
   batchRowFlags,
@@ -37,8 +39,25 @@ const TRANSIENT_FIELDS = [
   "unresolvedAttendanceDays",
   "inferredAbsentDays",
   "absenceDeduction",
-  "dayEquivalent"
+  "dayEquivalent",
+  "miscDeduction"
 ];
+
+const money = (value) => Math.round((Number(value) || 0) * 100) / 100;
+
+/** Active standing deductions (loans etc.) of several employees, by biometric id. */
+const loadStandingDeductions = async (biometricIds) => {
+  const ids = [...new Set(biometricIds.map((id) => String(id).trim()).filter(Boolean))];
+  if (!ids.length) return new Map();
+  const rows = await EmployeeDeduction.findAll({ where: { employeeBiometricId: { [Op.in]: ids }, active: true } });
+  const map = new Map();
+  for (const row of rows) {
+    const key = String(row.employeeBiometricId).trim();
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push({ ...row.toJSON(), monthlyAmount: Number(row.monthlyAmount || 0) });
+  }
+  return map;
+};
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
@@ -48,7 +67,7 @@ const peso = (value) => `₱${Number(value || 0).toLocaleString("en-PH", { minim
  * Office scope for batch payroll. Admin and Accounting may pick any office
  * (or all); HR is limited to their own office.
  */
-const resolveBatchScope = async (req, requestedCampus) => {
+export const resolveBatchScope = async (req, requestedCampus) => {
   const scope = await getRequesterScope(req.user.id);
   if (!scope.requester) return { status: 401, message: "Unauthorized request." };
   // The token role is checked by middleware; re-check the current role.
@@ -68,7 +87,7 @@ const resolveBatchScope = async (req, requestedCampus) => {
   return { scope, campus: requested && requested !== "all" ? requested : null };
 };
 
-const findEmployees = async ({ campus, category, biometricIds }) => {
+export const findEmployees = async ({ campus, category, biometricIds }) => {
   const where = { employeeBiometricId: { [Op.ne]: null }, role: { [Op.ne]: "admin" } };
   if (campus) where.campus = campus;
   if (category) where.employeeCategory = category;
@@ -107,7 +126,17 @@ const findExistingRecords = async (period, biometricIds) => {
  * Builds one review row: the suggested payslip for an employee,
  * with the reviewer's overrides applied.
  */
-const buildBatchRow = async ({ employee, period, deductionSettings, pera, existingRecord, overrides = {} }) => {
+const buildBatchRow = async ({
+  employee,
+  period,
+  deductionSettings,
+  pera,
+  existingRecord,
+  overrides = {},
+  standingDeductions = [],
+  deductionTypes,
+  minimumNetPay
+}) => {
   const employeeBiometricId = String(employee.employeeBiometricId).trim();
   const defaults = await resolvePayslipDefaults(employeeBiometricId, period.start);
   const resolution = await resolvePayrollAttendance({
@@ -138,7 +167,39 @@ const buildBatchRow = async ({ employee, period, deductionSettings, pera, existi
   };
   const { payload: priced, salaryGradeInfo } = await withAssignedSalary(base, period.start);
   const payload = applyBatchOverrides(priced, overrides);
-  const result = computeSalaryBreakdown(payload, {}, deductionSettings);
+  const miscDeduction = money(payload.otherDeduction);
+
+  // Pay after tax, contributions and one-time deductions; then the loans
+  // and other standing deductions are taken in GAA order (see
+  // payslipDeductions.js) without going below the minimum net pay.
+  let result = computeSalaryBreakdown(payload, {}, deductionSettings);
+  let allocation = { items: [], undeducted: [], total: 0 };
+  let suggestedItems = {};
+  if (!result.error && result.computation) {
+    const allocate = (itemOverrides) => allocateStandingDeductions({
+      deductions: standingDeductions,
+      types: deductionTypes,
+      periodStart: period.start,
+      share: period.share,
+      netBeforeLoans: result.computation.netSalary,
+      minimumNetPay,
+      overrides: itemOverrides
+    });
+    const baseline = allocate({});
+    allocation = overrides.items && Object.keys(overrides.items).length ? allocate(overrides.items) : baseline;
+    suggestedItems = Object.fromEntries([
+      ...baseline.items.map((item) => [`item_${item.deductionId}`, item.amount]),
+      ...baseline.undeducted.map((item) => [`item_${item.deductionId}`, 0])
+    ]);
+    if (allocation.items.length || allocation.undeducted.length) {
+      result = computeSalaryBreakdown({ ...payload, otherDeduction: money(miscDeduction + allocation.total) }, {}, deductionSettings);
+    }
+    if (result.computation) {
+      result.computation.miscDeduction = miscDeduction;
+      result.computation.deductionItems = allocation.items.length ? allocation.items : null;
+      result.computation.undeductedItems = allocation.undeducted.length ? allocation.undeducted : null;
+    }
+  }
   const error = result.error ? explainSalaryError(result.error, payload, salaryGradeInfo) : "";
   const flags = batchRowFlags({
     resolution,
@@ -147,7 +208,9 @@ const buildBatchRow = async ({ employee, period, deductionSettings, pera, existi
     period,
     today: todayIso(),
     hasAccount: Boolean(employee.id),
-    computation: result.computation
+    computation: result.computation,
+    undeducted: allocation.undeducted,
+    minimumNetPay: Number(minimumNetPay || 0) * period.share
   });
   const leave = resolution.leavePayroll || {};
 
@@ -187,8 +250,21 @@ const buildBatchRow = async ({ employee, period, deductionSettings, pera, existi
       sssDeduction: priced.sssDeduction,
       gsisDeduction: priced.gsisDeduction,
       philhealthDeduction: priced.philhealthDeduction,
-      pagibigDeduction: priced.pagibigDeduction
+      pagibigDeduction: priced.pagibigDeduction,
+      ...suggestedItems
     },
+    // Standing deductions active this month (loans etc.), with what this
+    // payslip takes for each.
+    standingDeductions: standingDeductions
+      .filter((deduction) => isDeductionActive(deduction, period.start))
+      .map((deduction) => ({
+        id: deduction.id,
+        typeId: deduction.typeId,
+        reference: deduction.reference || "",
+        monthlyAmount: deduction.monthlyAmount,
+        periodAmount: money(deduction.monthlyAmount * period.share),
+        endMonth: deduction.endMonth || null
+      })),
     overrides,
     computation: result.computation || null,
     error,
@@ -257,14 +333,18 @@ export const previewPayrollBatch = async (req, res) => {
     }
     const existing = await findExistingRecords(period, employees.map((employee) => String(employee.employeeBiometricId).trim()));
     const { settings: deductionSettings } = await getDeductionSettings();
-    const { payslip: { pera } } = await getPayslipSettings();
+    const { payslip: { pera, deductionTypes, minimumNetPay } } = await getPayslipSettings();
     const overridesById = req.body?.overrides && typeof req.body.overrides === "object" ? req.body.overrides : {};
+    const standing = await loadStandingDeductions(employees.map((employee) => String(employee.employeeBiometricId).trim()));
 
     const rows = [];
     for (const employee of employees) {
       const id = String(employee.employeeBiometricId).trim();
       const { overrides, errors } = sanitizeBatchOverrides(overridesById[id]);
-      const row = await buildBatchRow({ employee, period, deductionSettings, pera, existingRecord: existing.get(id), overrides });
+      const row = await buildBatchRow({
+        employee, period, deductionSettings, pera, existingRecord: existing.get(id), overrides,
+        standingDeductions: standing.get(id) || [], deductionTypes, minimumNetPay
+      });
       if (errors.length) {
         row.flags.unshift({ level: "block", code: "invalid_edit", message: errors.join(" ") });
         row.canCreate = false;
@@ -303,7 +383,8 @@ export const createPayrollBatch = async (req, res) => {
     const employeeById = new Map(employees.map((employee) => [String(employee.employeeBiometricId).trim(), employee]));
     const existing = await findExistingRecords(period, ids);
     const { settings: deductionSettings } = await getDeductionSettings();
-    const { payslip: { pera } } = await getPayslipSettings();
+    const { payslip: { pera, deductionTypes, minimumNetPay } } = await getPayslipSettings();
+    const standing = await loadStandingDeductions(ids);
     const batchId = `B${period.start.replace(/-/g, "")}-${crypto.randomBytes(3).toString("hex")}`;
 
     const created = [];
@@ -335,7 +416,10 @@ export const createPayrollBatch = async (req, res) => {
         failed.push({ employeeBiometricId: id, employeeName: employee.CompleteName, message: errors.join(" ") });
         continue;
       }
-      const row = await buildBatchRow({ employee, period, deductionSettings, pera, overrides });
+      const row = await buildBatchRow({
+        employee, period, deductionSettings, pera, overrides,
+        standingDeductions: standing.get(id) || [], deductionTypes, minimumNetPay
+      });
       if (!row.computation || row.error) {
         failed.push({ employeeBiometricId: id, employeeName: employee.CompleteName, message: row.error || "Could not compute this payslip." });
         continue;

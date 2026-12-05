@@ -5,6 +5,7 @@ import {
   CalendarDays,
   Contact,
   FileSpreadsheet,
+  HandCoins,
   Layers,
   LayoutDashboard,
   Receipt,
@@ -36,6 +37,7 @@ const PAGES = {
   officialTime: { label: "Official Time", to: "/official-time", icon: CalendarClock, roles: ["admin", "hr"] },
   leaves: { label: "Leave Tracking", to: "/leaves", icon: CalendarDays, roles: ["admin", "hr"] },
   batchPayroll: { label: "Payroll", to: "/payroll/batch", icon: Layers, roles: ["admin", "hr", "accounting"] },
+  loanDeductions: { label: "Loans & Deductions", to: "/payroll/deductions", icon: HandCoins, roles: ["admin", "hr", "accounting"] },
   accounting: { label: "Payroll & Accounting", to: "/accounting", icon: Wallet, roles: ["admin", "accounting"] },
   salaryGrades: { label: "Salary Grades", to: "/salary-grades", icon: Banknote, roles: ["admin", "hr", "accounting"] },
   forecasting: { label: "Absence Forecasting", to: "/admin/forecasting", icon: BarChart3, roles: ["admin"] },
@@ -50,6 +52,7 @@ const PAGES = {
       { label: "Account", to: "/settings", exact: true },
       { label: "Organization & Branding", to: "/settings/organization", roles: ["admin"] },
       { label: "Payslip & PERA", to: "/settings/payslip", roles: ["admin"] },
+      { label: "Loan & Deduction Types", to: "/settings/loan-types", roles: ["admin"] },
       { label: "System Theme", to: "/settings/theme", roles: ["admin"] },
       { label: "Government Deductions", to: "/settings/deductions", roles: ["admin", "hr", "accounting"] }
     ]
@@ -77,7 +80,7 @@ const SECTIONS = [
   { id: "overview", label: null, items: ["adminDashboard", "staffDashboard", "myPayslips"] },
   { id: "people", label: "People", items: ["employees"] },
   { id: "time", label: "Time & Attendance", items: ["attendance", "officialTime", "leaves", "forecasting"] },
-  { id: "payroll", label: "Payroll", items: ["batchPayroll", "accounting", "salaryGrades"] },
+  { id: "payroll", label: "Payroll", items: ["batchPayroll", "loanDeductions", "accounting", "salaryGrades"] },
   { id: "system", label: "System", items: ["settings"] }
 ];
 

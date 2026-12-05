@@ -5,11 +5,16 @@ import {
   listLeaveRecords,
   createLeaveRecord,
   updateLeaveRecord,
-  deleteLeaveRecord
+  deleteLeaveRecord,
+  getMyLeaves,
+  getWellnessBalance
 } from "../controllers/leaveController.js";
 
 const router = express.Router();
+// Every signed-in employee can see their own leave and wellness leave.
+router.get("/me", auth, getMyLeaves);
 router.use(auth, adminOrHrOnly);
+router.get("/wellness", getWellnessBalance);
 router.get("/", listLeaveRecords);
 router.post("/", createLeaveRecord);
 router.put("/:id", updateLeaveRecord);

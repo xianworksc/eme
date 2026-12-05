@@ -8,9 +8,21 @@ import { getAuthToken } from "./authSession";
 export const DAY_TYPE_LABELS = {
   workday: "Workday (after official time)",
   rest_day: "Weekend / day off",
-  holiday: "Holiday"
+  holiday: "Holiday",
+  // COC already earned before it was kept here (Certificate of COC Earned /
+  // leave card), entered directly in COC hours.
+  beginning_balance: "Beginning balance (carried over)"
 };
-export const DAY_TYPE_MULTIPLIERS = { workday: 1, rest_day: 1.5, holiday: 1.5 };
+export const DAY_TYPE_MULTIPLIERS = { workday: 1, rest_day: 1.5, holiday: 1.5, beginning_balance: 1 };
+export const isCarriedOver = (dayType) => dayType === "beginning_balance";
+
+// Wellness leave, CSC MC No. 01, s. 2026 (backend/utils/wellnessLeave.js).
+export const WELLNESS_RULES = { daysPerYear: 5, maxConsecutiveDays: 3, filingLeadDays: 5 };
+export const formatDays = (value) => {
+  const number = Number(value || 0);
+  const text = Number.isInteger(number) ? String(number) : String(Number(number.toFixed(2)));
+  return `${text} day${number === 1 ? "" : "s"}`;
+};
 
 export const formatHours = (value) => {
   const number = Number(value || 0);
@@ -22,6 +34,17 @@ export const formatDate = (value, options = { month: "short", day: "numeric", ye
   if (!value) return "—";
   const [year, month, day] = String(value).slice(0, 10).split("-").map(Number);
   return new Date(year, month - 1, day).toLocaleDateString("en-PH", options);
+};
+
+/** "Nov 20–23, 2026", "Nov 30 – Dec 1, 2026", or one date. */
+export const formatDateRange = (start, end) => {
+  const a = String(start || "").slice(0, 10);
+  const b = String(end || "").slice(0, 10);
+  if (!b || b === a) return formatDate(a);
+  if (a.slice(0, 4) !== b.slice(0, 4)) return `${formatDate(a)} – ${formatDate(b)}`;
+  const year = a.slice(0, 4);
+  if (a.slice(0, 7) === b.slice(0, 7)) return `${formatDate(a, { month: "short", day: "numeric" })}–${Number(b.slice(8, 10))}, ${year}`;
+  return `${formatDate(a, { month: "short", day: "numeric" })} – ${formatDate(b, { month: "short", day: "numeric" })}, ${year}`;
 };
 
 const request = async (API, path, { method = "GET", body } = {}) => {
@@ -46,3 +69,5 @@ export const fetchCocSuggestions = (API, userId, month) => request(API, `/api/se
 export const createCocEntry = (API, body) => request(API, "/api/service-credits", { method: "POST", body });
 export const updateCocEntry = (API, id, body) => request(API, `/api/service-credits/${id}`, { method: "PUT", body });
 export const deleteCocEntry = (API, id) => request(API, `/api/service-credits/${id}`, { method: "DELETE" });
+export const fetchWellnessBalance = (API, userId, year) => request(API, `/api/leaves/wellness?${new URLSearchParams({ userId, ...(year ? { year } : {}) })}`);
+export const fetchMyLeaves = (API, year) => request(API, `/api/leaves/me${year ? `?${new URLSearchParams({ year })}` : ""}`);

@@ -27,8 +27,18 @@ export const CTO_MAX_CONSECUTIVE_DAYS = 5;
 export const COC_DAY_TYPES = Object.freeze({
   workday: { label: "Workday (beyond official time)", multiplier: 1 },
   rest_day: { label: "Weekend / scheduled day off", multiplier: 1.5 },
-  holiday: { label: "Holiday", multiplier: 1.5 }
+  holiday: { label: "Holiday", multiplier: 1.5 },
+  // COC the employee already had before it was kept in this system (from
+  // the Certificate of COC Earned / leave card). Entered in COC hours, dated
+  // when it was earned (that sets its expiry); not subject to the monthly
+  // limit again, but still to the 120-hour balance.
+  beginning_balance: { label: "Beginning balance (carried over)", multiplier: 1, carriedOver: true },
+  // Service credits entered as the date range they were earned: one day of
+  // credit per day served, in the employee's official hours a day.
+  service_days: { label: "Service credits (date range)", multiplier: 1 }
 });
+export const SERVICE_CREDIT_MAX_RANGE_DAYS = 31;
+export const COC_BEGINNING_BALANCE_MAX = 120;
 export const COC_COVERED_CATEGORIES = ["regular"];
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -143,10 +153,11 @@ export const buildCocLedger = ({ entries = [], ctoLeaves = [], schedule, asOf })
       const { entry } = event;
       const credit = cocCreditHours(entry.hoursRendered, entry.dayType);
       const month = event.date.slice(0, 7);
-      const monthRoom = Math.max(0, COC_MONTHLY_CAP - (grantedByMonth.get(month) || 0));
+      const carriedOver = Boolean(COC_DAY_TYPES[entry.dayType]?.carriedOver);
+      const monthRoom = carriedOver ? Infinity : Math.max(0, COC_MONTHLY_CAP - (grantedByMonth.get(month) || 0));
       const balanceRoom = Math.max(0, COC_BALANCE_CAP - balanceOf());
       const granted = round2(Math.min(credit, monthRoom, balanceRoom));
-      grantedByMonth.set(month, round2((grantedByMonth.get(month) || 0) + granted));
+      if (!carriedOver) grantedByMonth.set(month, round2((grantedByMonth.get(month) || 0) + granted));
       let forfeitReason = "";
       if (granted < credit) {
         forfeitReason = monthRoom <= balanceRoom
@@ -157,6 +168,9 @@ export const buildCocLedger = ({ entries = [], ctoLeaves = [], schedule, asOf })
         id: entry.id,
         workDate: event.date,
         dayType: entry.dayType,
+        carriedOver,
+        endDate: isValidDate(dateOnly(entry.endDate)) ? dateOnly(entry.endDate) : event.date,
+        days: entry.days === null || entry.days === undefined ? null : round2(entry.days),
         hoursRendered: round2(entry.hoursRendered),
         multiplier: COC_DAY_TYPES[entry.dayType]?.multiplier ?? 1,
         credit,
@@ -267,6 +281,37 @@ export const validateCtoRequest = ({ leave, entries = [], otherCtoLeaves = [], s
   return errors;
 };
 
+/** Calendar days from `start` to `end`, inclusive (0 if invalid). */
+export const serviceDaysBetween = (start, end) => {
+  if (!isValidDate(dateOnly(start)) || !isValidDate(dateOnly(end)) || dateOnly(end) < dateOnly(start)) return 0;
+  const from = Date.parse(`${dateOnly(start)}T00:00:00.000Z`);
+  const to = Date.parse(`${dateOnly(end)}T00:00:00.000Z`);
+  return Math.round((to - from) / 86400000) + 1;
+};
+
+/**
+ * Validates service credits entered as a date range: the dates earned, the
+ * days (computed: every day in the range) and the details of the service.
+ * Returns { value: { workDate, endDate, days, details, authority }, errors }.
+ */
+export const sanitizeServiceCreditRange = (raw = {}, { today } = {}) => {
+  const errors = [];
+  const startDate = dateOnly(raw.startDate ?? raw.workDate);
+  const endDate = dateOnly(raw.endDate || startDate);
+  if (!isValidDate(startDate)) errors.push("Enter the first date the service credits were earned.");
+  else if (!isValidDate(endDate)) errors.push("Enter the last date the service credits were earned.");
+  else if (endDate < startDate) errors.push("The end date cannot be before the start date.");
+  else if (today && endDate > today) errors.push("Service credits can only be recorded for service already rendered.");
+  const days = serviceDaysBetween(startDate, endDate);
+  if (days > SERVICE_CREDIT_MAX_RANGE_DAYS) errors.push(`Enter at most ${SERVICE_CREDIT_MAX_RANGE_DAYS} days at a time.`);
+  const details = String(raw.details ?? raw.activity ?? "").trim();
+  if (!details) errors.push("Enter the details of the service (activity, office order or reference).");
+  else if (details.length > 500) errors.push("The details can be at most 500 characters.");
+  const authority = String(raw.authority || "").trim();
+  if (authority.length > 120) errors.push("The reference can be at most 120 characters.");
+  return { value: { workDate: startDate, endDate, days, details, authority }, errors };
+};
+
 /** Validates a COC entry from the form. Returns { value, errors }. */
 export const sanitizeCocEntry = (raw = {}, { today } = {}) => {
   const errors = [];
@@ -274,13 +319,20 @@ export const sanitizeCocEntry = (raw = {}, { today } = {}) => {
   if (!isValidDate(workDate)) errors.push("Enter the date the overtime was rendered.");
   else if (today && workDate > today) errors.push("COC can only be recorded for overtime already rendered.");
   const dayType = String(raw.dayType || "");
-  if (!COC_DAY_TYPES[dayType]) errors.push("Choose the type of day (workday, weekend/day off or holiday).");
+  if (!COC_DAY_TYPES[dayType]) errors.push("Choose the type of day (workday, weekend/day off, holiday or beginning balance).");
+  const carriedOver = Boolean(COC_DAY_TYPES[dayType]?.carriedOver);
   const hoursRendered = Number(raw.hoursRendered);
-  if (!Number.isFinite(hoursRendered) || hoursRendered <= 0) errors.push("Hours rendered must be more than 0.");
-  else if (hoursRendered > 24) errors.push("Hours rendered cannot be more than 24 in a day.");
-  else if (Math.round(hoursRendered * 100) !== hoursRendered * 100) errors.push("Hours rendered can have at most 2 decimals.");
+  const what = carriedOver ? "COC hours" : "Hours rendered";
+  if (!Number.isFinite(hoursRendered) || hoursRendered <= 0) errors.push(`${what} must be more than 0.`);
+  else if (carriedOver && hoursRendered > COC_BEGINNING_BALANCE_MAX) errors.push(`A beginning balance cannot be more than ${COC_BEGINNING_BALANCE_MAX} hours (the COC balance limit).`);
+  else if (!carriedOver && hoursRendered > 24) errors.push("Hours rendered cannot be more than 24 in a day.");
+  else if (Math.round(hoursRendered * 100) !== hoursRendered * 100) errors.push(`${what} can have at most 2 decimals.`);
   const authority = String(raw.authority || "").trim();
-  if (!authority) errors.push("Enter the office order or authority for the overtime (COC needs prior authority).");
+  if (!authority) {
+    errors.push(carriedOver
+      ? "Enter the basis of the beginning balance (e.g. the Certificate of COC Earned or leave card)."
+      : "Enter the office order or authority for the overtime (COC needs prior authority).");
+  }
   else if (authority.length > 120) errors.push("The authority reference can be at most 120 characters.");
   const activity = String(raw.activity || "").trim();
   if (activity.length > 500) errors.push("The activity can be at most 500 characters.");

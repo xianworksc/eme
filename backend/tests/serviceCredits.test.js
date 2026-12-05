@@ -13,7 +13,9 @@ import {
   sanitizeCocEntry,
   suggestCocFromAttendance,
   suggestedDayType,
-  validateCtoRequest
+  validateCtoRequest,
+  sanitizeServiceCreditRange,
+  serviceDaysBetween
 } from "../utils/serviceCredits.js";
 import { OFFICIAL_TIME_PRESETS } from "../utils/officialTime.js";
 
@@ -125,4 +127,23 @@ test("DTR suggestions: rest-day work and time after the expected departure", () 
     ["2026-11-10", "workday", 1]
   ]);
   assert.match(suggestions[2].note, /late 20 min/);
+});
+
+test("service credits by date range: days are computed and details are required", () => {
+  assert.equal(serviceDaysBetween("2026-11-07", "2026-11-08"), 2);
+  assert.equal(serviceDaysBetween("2026-11-30", "2026-12-01"), 2);
+  assert.equal(serviceDaysBetween("2026-11-08", "2026-11-07"), 0);
+  const ok = sanitizeServiceCreditRange({ startDate: "2026-11-07", endDate: "2026-11-09", details: "Election duty, OO 2026-130" }, { today: "2026-12-03" });
+  assert.deepEqual(ok.errors, []);
+  assert.deepEqual(ok.value, { workDate: "2026-11-07", endDate: "2026-11-09", days: 3, details: "Election duty, OO 2026-130", authority: "" });
+  assert.equal(sanitizeServiceCreditRange({ startDate: "2026-11-07", details: "x" }).value.days, 1);
+  assert.match(sanitizeServiceCreditRange({ startDate: "2026-11-07", endDate: "2026-11-09" }).errors.join(" "), /details/);
+  assert.match(sanitizeServiceCreditRange({ startDate: "2026-11-09", endDate: "2026-11-07", details: "x" }).errors.join(" "), /before the start/);
+  assert.match(sanitizeServiceCreditRange({ startDate: "2026-12-01", endDate: "2026-12-05", details: "x" }, { today: "2026-12-03" }).errors.join(" "), /already rendered/);
+  assert.match(sanitizeServiceCreditRange({ startDate: "2026-10-01", endDate: "2026-11-15", details: "x" }).errors.join(" "), /at most 31 days/);
+  // A 2-day entry is 16 hours of credit for an 8-hour official day.
+  const ledger = buildCocLedger({ entries: [{ id: 1, workDate: "2026-11-07", endDate: "2026-11-08", days: 2, dayType: "service_days", hoursRendered: 16 }], schedule: standard });
+  assert.equal(ledger.lots[0].granted, 16);
+  assert.equal(ledger.lots[0].endDate, "2026-11-08");
+  assert.equal(ledger.lots[0].days, 2);
 });

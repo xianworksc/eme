@@ -1,6 +1,5 @@
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import User from "../models/User.js";
@@ -210,20 +209,18 @@ export const forgotPassword = async (req, res) => {
       return res.status(400).json({ message: "Please provide a valid email." });
     }
 
-    const user = await User.findOne({ where: { email } });
+    // The request goes to the system administrator, who sets a new password
+    // in Accounts & Access. The answer is the same whether or not the email
+    // has an account, so it cannot be used to find out who has one.
+    const user = await User.findOne({ where: { email: String(email).trim().toLowerCase() } });
 
-    if (!user) {
-      return res.status(404).json({ message: "No account found with this email." });
+    if (user && !user.isBanned) {
+      user.passwordResetRequestedAt = new Date();
+      await user.save();
     }
 
-    const resetToken = crypto.randomBytes(24).toString("hex");
-
-    user.token = resetToken;
-    await user.save();
-
     res.json({
-      message: "Password reset request submitted.",
-      resetToken
+      message: "Request sent. If this email has an account, the system administrator will set a new password and give it to you."
     });
 
   } catch (err) {
@@ -336,6 +333,7 @@ export const changePassword = async (req, res) => {
 
     const hash = await bcrypt.hash(newPassword, 10);
     user.password = hash;
+    user.passwordResetRequestedAt = null;
     await user.save();
 
     res.json({ message: "Password changed successfully." });

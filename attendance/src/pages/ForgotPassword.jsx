@@ -86,7 +86,7 @@ export default function ForgotPassword() {
         <div className="p-8 md:p-10">
           <div className="text-center mb-8">
             <h1 className="text-3xl font-bold text-slate-900 mb-2">Forgot Password</h1>
-            <p className="text-sm text-slate-600">Enter your account email to request password reset.</p>
+            <p className="text-sm text-slate-600">Enter your account email. Your request goes to the system administrator, who will set a new password and give it to you.</p>
           </div>
 
           {error && (

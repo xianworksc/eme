@@ -6,6 +6,8 @@ import {
   Check,
   CheckCircle2,
   Clock3,
+  Eye,
+  EyeOff,
   Fingerprint,
   KeyRound,
   Loader,
@@ -29,6 +31,8 @@ import {
   ROLE_LABELS,
   ROLE_OPTIONS,
   categoryLabel,
+  dismissPasswordRequest,
+  isStrongPassword,
   officeLabel,
   resetEmployeePassword,
   setEmployeeRole
@@ -42,6 +46,8 @@ const STATUS_FILTERS = [
 ];
 
 const statusOf = (user) => (user.isBanned ? "banned" : user.verified ? "active" : "unverified");
+const hasPasswordRequest = (user) => Boolean(user.passwordResetRequestedAt);
+const requestedOn = (value) => new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
 
 const initialsOf = (name) =>
   String(name || "?")
@@ -84,6 +90,11 @@ export default function AdminUsers() {
   const [dialog, setDialog] = useState(null);
   const [dialogInput, setDialogInput] = useState("");
   const [dialogResult, setDialogResult] = useState(null);
+  // Change password dialog: "temporary" (generated) or "custom" (typed by the admin).
+  const [passwordMode, setPasswordMode] = useState("temporary");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [showAddEmployee, setShowAddEmployee] = useState(false);
   const menuRef = useRef(null);
 
@@ -152,26 +163,23 @@ export default function AdminUsers() {
     };
   }, [menu]);
 
-  const visibleUsers = useMemo(
-    () => users.filter((user) => {
-      // Developer/test accounts kept out of the list (existing behaviour).
-      const name = String(user.CompleteName || "").toLowerCase();
-      return !name.includes("cabrera") && !name.includes("xian");
-    }),
-    [users]
-  );
+  // Every account is listed (the admin sees all; HR sees their office).
+  const visibleUsers = users;
 
   const counts = useMemo(() => visibleUsers.reduce((accumulator, user) => {
     accumulator.all += 1;
     accumulator[statusOf(user)] += 1;
+    if (hasPasswordRequest(user)) accumulator.password += 1;
     return accumulator;
-  }, { all: 0, active: 0, unverified: 0, banned: 0 }), [visibleUsers]);
+  }, { all: 0, active: 0, unverified: 0, banned: 0, password: 0 }), [visibleUsers]);
 
   const filteredUsers = useMemo(() => {
     const search = searchTerm.trim().toLowerCase();
     return visibleUsers.filter((user) => {
       if (officeFilter !== "all" && String(user.campus || "").toLowerCase() !== officeFilter) return false;
-      if (statusFilter !== "all" && statusOf(user) !== statusFilter) return false;
+      if (statusFilter === "password") {
+        if (!hasPasswordRequest(user)) return false;
+      } else if (statusFilter !== "all" && statusOf(user) !== statusFilter) return false;
       if (roleFilter !== "all" && String(user.role || "").toLowerCase() !== roleFilter) return false;
       if (!search) return true;
       return [user.CompleteName, user.email, user.employeeBiometricId, user.role, officeLabel(user.campus), user.position]
@@ -181,9 +189,11 @@ export default function AdminUsers() {
     });
   }, [visibleUsers, officeFilter, statusFilter, roleFilter, searchTerm]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredUsers.length / rowsPerPage));
+  // rowsPerPage 0 = show every account on one page.
+  const pageSize = rowsPerPage || Math.max(1, filteredUsers.length);
+  const totalPages = Math.max(1, Math.ceil(filteredUsers.length / pageSize));
   const page = Math.min(currentPage, totalPages);
-  const paginatedUsers = filteredUsers.slice((page - 1) * rowsPerPage, page * rowsPerPage);
+  const paginatedUsers = filteredUsers.slice((page - 1) * pageSize, page * pageSize);
 
   const setFilter = (setter) => (value) => {
     setter(value);
@@ -246,6 +256,10 @@ export default function AdminUsers() {
     setMenu(null);
     setDialogResult(null);
     setDialogInput(type === "biometric" ? String(user.employeeBiometricId || "") : type === "ban" ? "" : "");
+    setPasswordMode("temporary");
+    setNewPassword("");
+    setConfirmPassword("");
+    setShowPassword(false);
     setDialog({ type, user });
   };
 
@@ -272,11 +286,19 @@ export default function AdminUsers() {
     }
 
     if (type === "reset") {
+      const custom = passwordMode === "custom";
+      if (custom && (!isStrongPassword(newPassword) || newPassword !== confirmPassword)) return;
       setActionLoadingId(user.id);
       setError("");
       try {
-        const result = await resetEmployeePassword(API, user.id);
-        setDialogResult(result);
+        const result = await resetEmployeePassword(API, user.id, custom ? newPassword : undefined);
+        setUsers((current) => current.map((item) => (item.id === user.id ? { ...item, passwordResetRequestedAt: null } : item)));
+        if (custom) {
+          setNotice(result.message);
+          setDialog(null);
+        } else {
+          setDialogResult(result);
+        }
       } catch (err) {
         setError(err.message);
         setDialog(null);
@@ -303,9 +325,26 @@ export default function AdminUsers() {
   };
   const officeChoices = isAdmin ? OFFICE_OPTIONS : OFFICE_OPTIONS.filter((office) => visibleUsers.some((user) => String(user.campus || "").toLowerCase() === office.value));
 
+  const dismissRequest = async (user) => {
+    setMenu(null);
+    setActionLoadingId(user.id);
+    setError("");
+    try {
+      const result = await dismissPasswordRequest(API, user.id);
+      setUsers((current) => current.map((item) => (item.id === user.id ? { ...item, passwordResetRequestedAt: null } : item)));
+      setNotice(result.message);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
   const menuItems = (user) => [
     { key: "biometric", icon: Fingerprint, label: user.employeeBiometricId ? "Change employee ID" : "Set employee ID", onClick: () => openDialog("biometric", user) },
-    { key: "reset", icon: KeyRound, label: "Reset password", onClick: () => openDialog("reset", user), hidden: user.id === authUser?.id },
+    // Only the admin changes passwords; your own is changed in Settings.
+    { key: "reset", icon: KeyRound, label: hasPasswordRequest(user) ? "Change password (requested)" : "Change password", onClick: () => openDialog("reset", user), hidden: !isAdmin || user.id === authUser?.id },
+    { key: "dismiss", icon: X, label: "Dismiss password request", onClick: () => dismissRequest(user), hidden: !isAdmin || !hasPasswordRequest(user) },
     {
       key: "verify",
       icon: BadgeCheck,
@@ -343,7 +382,7 @@ export default function AdminUsers() {
     const busy = actionLoadingId === user.id;
     const titles = {
       biometric: user.employeeBiometricId ? "Change employee ID" : "Set employee ID",
-      reset: dialogResult ? "New temporary password" : "Reset password?",
+      reset: dialogResult ? "New temporary password" : "Change password",
       ban: "Ban account?"
     };
 
@@ -385,7 +424,45 @@ export default function AdminUsers() {
             )}
 
             {type === "reset" && !dialogResult && (
-              <p className="text-sm">A new temporary password will replace the current one. {user.CompleteName} must use it on their next sign-in.</p>
+              <>
+                {hasPasswordRequest(user) && (
+                  <p className={`rounded-lg border px-3 py-2 text-sm ${isDarkMode ? "border-amber-500/30 bg-amber-500/10 text-amber-200" : "border-amber-200 bg-amber-50 text-amber-800"}`}>
+                    {user.CompleteName} asked for a new password on {requestedOn(user.passwordResetRequestedAt)}.
+                  </p>
+                )}
+                <fieldset className="space-y-2">
+                  <legend className="mb-1.5 text-sm font-medium">New password</legend>
+                  {[
+                    ["temporary", "Generate a temporary password", "Shown once for you to copy and give to the employee."],
+                    ["custom", "Type a new password", "Set the password yourself."]
+                  ].map(([value, label, hint]) => (
+                    <label key={value} className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-sm ${passwordMode === value ? "border-emerald-500 ring-1 ring-emerald-500" : isDarkMode ? "border-slate-600" : "border-slate-300"}`}>
+                      <input type="radio" name="password-mode" value={value} checked={passwordMode === value} onChange={() => setPasswordMode(value)} className="mt-0.5 accent-emerald-600" />
+                      <span><span className="block font-medium">{label}</span><span className={`block text-xs ${muted}`}>{hint}</span></span>
+                    </label>
+                  ))}
+                </fieldset>
+                {passwordMode === "custom" && (
+                  <div className="space-y-3">
+                    <label className="block">
+                      <span className="mb-1.5 block text-sm font-medium">New password</span>
+                      <span className="relative block">
+                        <input autoFocus type={showPassword ? "text" : "password"} autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} className={`${fieldClass} pr-10`} />
+                        <button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Hide password" : "Show password"} className={`absolute right-2 top-1/2 -translate-y-1/2 p-1 ${muted}`}>
+                          {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </span>
+                      <span className={`mt-1 block text-xs ${newPassword && !isStrongPassword(newPassword) ? (isDarkMode ? "text-red-300" : "text-red-600") : muted}`}>At least 8 characters with uppercase, lowercase, a number and a special character.</span>
+                    </label>
+                    <label className="block">
+                      <span className="mb-1.5 block text-sm font-medium">Confirm new password</span>
+                      <input type={showPassword ? "text" : "password"} autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} className={fieldClass} />
+                      {confirmPassword && confirmPassword !== newPassword && <span className={`mt-1 block text-xs ${isDarkMode ? "text-red-300" : "text-red-600"}`}>The passwords do not match.</span>}
+                    </label>
+                  </div>
+                )}
+                <p className={`text-xs ${muted}`}>The current password stops working. Ask {user.CompleteName} to change it in Settings after signing in.</p>
+              </>
             )}
 
             {type === "reset" && dialogResult && (
@@ -404,11 +481,11 @@ export default function AdminUsers() {
                 <button type="button" onClick={closeDialog} disabled={busy} className={secondaryButton}>Cancel</button>
                 <button
                   type="submit"
-                  disabled={busy || (type === "biometric" && !dialogInput.trim())}
+                  disabled={busy || (type === "biometric" && !dialogInput.trim()) || (type === "reset" && passwordMode === "custom" && (!isStrongPassword(newPassword) || newPassword !== confirmPassword))}
                   className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-60 ${type === "ban" ? "bg-red-600 hover:bg-red-700" : "bg-emerald-600 hover:bg-emerald-700"}`}
                 >
                   {busy ? <Loader className="h-4 w-4 animate-spin" /> : type === "ban" ? <ShieldBan className="h-4 w-4" /> : type === "reset" ? <KeyRound className="h-4 w-4" /> : <Check className="h-4 w-4" />}
-                  {type === "ban" ? "Ban account" : type === "reset" ? "Reset password" : "Save"}
+                  {type === "ban" ? "Ban account" : type === "reset" ? (passwordMode === "custom" ? "Set password" : "Generate password") : "Save"}
                 </button>
               </>
             )}
@@ -467,8 +544,15 @@ export default function AdminUsers() {
           </div>
         )}
 
+        {isAdmin && counts.password > 0 && statusFilter !== "password" && (
+          <div className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3 text-sm ${isDarkMode ? "border-amber-500/30 bg-amber-500/10 text-amber-100" : "border-amber-200 bg-amber-50 text-amber-900"}`} role="status">
+            <span className="flex items-center gap-2"><KeyRound className="h-4 w-4 shrink-0" />{counts.password} {counts.password === 1 ? "employee has" : "employees have"} asked for a new password.</span>
+            <button type="button" onClick={() => setFilter(setStatusFilter)("password")} className="rounded-lg bg-amber-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-amber-700">Review requests</button>
+          </div>
+        )}
+
         <div className="flex flex-wrap gap-2" role="tablist" aria-label="Account status">
-          {STATUS_FILTERS.map((filter) => {
+          {[...STATUS_FILTERS, ...(isAdmin ? [{ value: "password", label: "Password requests" }] : [])].map((filter) => {
             const active = statusFilter === filter.value;
             return (
               <button
@@ -511,8 +595,9 @@ export default function AdminUsers() {
           </label>
           <label className="block">
             <span className={`mb-1 block text-xs font-medium ${muted}`}>Rows per page</span>
-            <select value={rowsPerPage} onChange={(event) => setFilter(setRowsPerPage)(Number(event.target.value) || 10)} className={fieldClass}>
+            <select value={rowsPerPage} onChange={(event) => setFilter(setRowsPerPage)(Number(event.target.value))} className={fieldClass}>
               {[10, 20, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
+              <option value={0}>All</option>
             </select>
           </label>
         </div>
@@ -577,6 +662,15 @@ export default function AdminUsers() {
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${statusBadge[status]}`}>{status === "active" ? "Active" : status === "banned" ? "Banned" : "Unverified"}</span>
                         {user.flexiTime && <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${isDarkMode ? "bg-violet-500/15 text-violet-300" : "bg-violet-50 text-violet-700"}`}>Flexi-time</span>}
+                        {hasPasswordRequest(user) && (isAdmin ? (
+                          <button type="button" onClick={() => openDialog("reset", user)} title={`Requested ${requestedOn(user.passwordResetRequestedAt)}`} className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium hover:underline ${isDarkMode ? "bg-amber-500/15 text-amber-300" : "bg-amber-100 text-amber-800"}`}>
+                            <KeyRound className="h-3 w-3" />Password requested
+                          </button>
+                        ) : (
+                          <span title={`Requested ${requestedOn(user.passwordResetRequestedAt)}`} className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${isDarkMode ? "bg-amber-500/15 text-amber-300" : "bg-amber-100 text-amber-800"}`}>
+                            <KeyRound className="h-3 w-3" />Password requested
+                          </span>
+                        ))}
                       </div>
                     </td>
                     <td className="px-3 py-2.5 text-right">
@@ -598,7 +692,7 @@ export default function AdminUsers() {
               {paginatedUsers.length === 0 && (
                 <tr>
                   <td colSpan={6} className={`px-3 py-10 text-center text-sm ${muted}`}>
-                    {visibleUsers.length === 0 ? "No employees yet. Use Add employee or Batch upload to get started." : "No accounts match your filters."}
+                    {visibleUsers.length === 0 ? "No employees yet. Use Add employee or Batch upload to get started." : statusFilter === "password" ? "No password requests right now." : "No accounts match your filters."}
                   </td>
                 </tr>
               )}
@@ -609,7 +703,7 @@ export default function AdminUsers() {
         {filteredUsers.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className={`text-sm ${muted}`}>
-              Showing {(page - 1) * rowsPerPage + 1}–{Math.min(page * rowsPerPage, filteredUsers.length)} of {filteredUsers.length}
+              Showing {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, filteredUsers.length)} of {filteredUsers.length}
             </p>
             <div className="inline-flex items-center gap-2">
               <button type="button" onClick={() => setCurrentPage(Math.max(1, page - 1))} disabled={page <= 1} className={secondaryButton}>Previous</button>

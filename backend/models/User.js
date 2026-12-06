@@ -117,6 +117,12 @@ const User = sequelize.define(
       type: DataTypes.BOOLEAN,
       allowNull: false,
       defaultValue: false
+    },
+    // Set when the employee asks for a new password (Forgot password); the
+    // admin changes it in Accounts & Access, which clears it.
+    passwordResetRequestedAt: {
+      type: DataTypes.DATE,
+      allowNull: true
     }
   },
   {

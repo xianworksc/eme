@@ -50,8 +50,14 @@ export const fetchEmployeeFormOptions = (API) => request(API, "/api/admin/employ
 export const createEmployeeAccount = (API, payload) => request(API, "/api/admin/employees", { method: "POST", body: payload });
 export const importEmployeeRows = (API, rows, { dryRun }) =>
   request(API, "/api/admin/employees/import", { method: "POST", body: { rows, dryRun } });
-export const resetEmployeePassword = (API, userId) =>
-  request(API, `/api/admin/users/${userId}/reset-password`, { method: "PUT" });
+// Admin only. With `password` that password is set; without it a temporary
+// password is generated and returned once.
+export const resetEmployeePassword = (API, userId, password) =>
+  request(API, `/api/admin/users/${userId}/reset-password`, { method: "PUT", ...(password ? { body: { password } } : {}) });
+export const dismissPasswordRequest = (API, userId) =>
+  request(API, `/api/admin/users/${userId}/dismiss-password-request`, { method: "PUT" });
+// Same rule as the server (and Settings ▸ Account).
+export const isStrongPassword = (value) => /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z\d]).{8,}$/.test(String(value || ""));
 export const setEmployeeRole = (API, userId, role) =>
   request(API, `/api/admin/users/${userId}/role`, { method: "PUT", body: { role } });
 

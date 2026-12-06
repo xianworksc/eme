@@ -307,7 +307,8 @@ const ensureUserEmploymentColumns = async () => {
     ["salaryGrade", { type: DataTypes.INTEGER, allowNull: true }],
     ["salaryStep", { type: DataTypes.INTEGER, allowNull: true }],
     ["salaryGradeUpdatedAt", { type: DataTypes.DATE, allowNull: true }],
-    ["salaryGradeUpdatedBy", { type: DataTypes.INTEGER, allowNull: true }]
+    ["salaryGradeUpdatedBy", { type: DataTypes.INTEGER, allowNull: true }],
+    ["passwordResetRequestedAt", { type: DataTypes.DATE, allowNull: true }]
   ];
 
   for (const [name, definition] of employmentColumns) {

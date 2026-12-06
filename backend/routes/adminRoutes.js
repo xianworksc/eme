@@ -23,6 +23,7 @@ import {
   createEmployee,
   getEmployeeFormOptions,
   importEmployees,
+  dismissPasswordRequest,
   resetEmployeePassword,
   setUserRole
 } from "../controllers/employeeOnboardingController.js";
@@ -36,7 +37,6 @@ router.get("/employees", adminOrHrOnly, getEmployeeDirectory);
 router.get("/employees/options", adminOrHrOnly, getEmployeeFormOptions);
 router.post("/employees", adminOrHrOnly, createEmployee);
 router.post("/employees/import", adminOrHrOnly, importEmployees);
-router.put("/users/:id/reset-password", adminOrHrOnly, resetEmployeePassword);
 router.post("/users/import-csv", adminOrHrOnly, uploadUsersCsvFile.single("usersCsvFile"), importUsersFromCsv);
 router.put("/users/:id/ban", adminOrHrOnly, banUser);
 router.put("/users/:id/unban", adminOrHrOnly, unbanUser);
@@ -51,6 +51,9 @@ router.use(adminOnly);
 router.get("/forecasting/next-absence", getNextAbsenceForecast);
 router.put("/users/:id/message", sendMessageToUser);
 router.put("/users/:id/toggle-role", toggleUserRole);
+// Only the admin changes roles and passwords (e.g. after a Forgot password request).
 router.put("/users/:id/role", setUserRole);
+router.put("/users/:id/reset-password", resetEmployeePassword);
+router.put("/users/:id/dismiss-password-request", dismissPasswordRequest);
 
 export default router;

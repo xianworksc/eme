@@ -363,7 +363,8 @@ export const getAllUsers = async (req, res) => {
         "banReason",
         "lastAdminMessage",
         "lastMessageAt",
-        "profilePicturePath"
+        "profilePicturePath",
+        "passwordResetRequestedAt"
       ],
       order: [["id", "DESC"]]
     });

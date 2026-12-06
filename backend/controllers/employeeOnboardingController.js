@@ -222,8 +222,20 @@ export const importEmployees = async (req, res) => {
  * Issues a new temporary password (shown once) for an employee who forgot
  * theirs or never received the first one.
  */
+// Same rule as changing your own password in Settings.
+const STRONG_PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z\d]).{8,}$/;
+
+/**
+ * PUT /api/admin/users/:id/reset-password (admin only)
+ * Body { password } sets that password; an empty body issues a temporary
+ * password, shown once. Either way a pending password request is cleared.
+ */
 export const resetEmployeePassword = async (req, res) => {
   try {
+    const chosen = typeof req.body?.password === "string" ? req.body.password : "";
+    if (chosen && !STRONG_PASSWORD_REGEX.test(chosen)) {
+      return res.status(400).json({ message: "The password must be at least 8 characters and include uppercase, lowercase, number, and special character." });
+    }
     const user = await User.findByPk(req.params.id);
 
     if (!user) {
@@ -236,10 +248,14 @@ export const resetEmployeePassword = async (req, res) => {
       return res.status(403).json({ message: "You can only manage employees within your office." });
     }
 
-    const temporaryPassword = generateTemporaryPassword();
-    user.password = await bcrypt.hash(temporaryPassword, BCRYPT_ROUNDS);
+    const temporaryPassword = chosen ? "" : generateTemporaryPassword();
+    user.password = await bcrypt.hash(chosen || temporaryPassword, BCRYPT_ROUNDS);
+    user.passwordResetRequestedAt = null;
     await user.save();
 
+    if (chosen) {
+      return res.json({ message: `Password changed for ${user.CompleteName}. Give it to them privately.`, employee: summarizeUser(user) });
+    }
     return res.json({
       message: `New temporary password issued for ${user.CompleteName}.`,
       employee: summarizeUser(user),
@@ -247,6 +263,19 @@ export const resetEmployeePassword = async (req, res) => {
     });
   } catch (err) {
     return res.status(500).json({ message: "Failed to reset password.", error: err.message });
+  }
+};
+
+/** PUT /api/admin/users/:id/dismiss-password-request (admin only) — keep the current password. */
+export const dismissPasswordRequest = async (req, res) => {
+  try {
+    const user = await User.findByPk(req.params.id);
+    if (!user) return res.status(404).json({ message: "Employee not found." });
+    user.passwordResetRequestedAt = null;
+    await user.save();
+    return res.json({ message: `Password request from ${user.CompleteName} dismissed.` });
+  } catch (err) {
+    return res.status(500).json({ message: "Failed to dismiss the request.", error: err.message });
   }
 };
 

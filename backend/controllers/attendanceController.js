@@ -626,6 +626,21 @@ const buildDayRows = (records, yearMonth, officialTime = null) => {
     }
   });
 
+  // Rest days without punches are labelled across the row (e.g. SATURDAY),
+  // as on printed Form 48; rows past the end of the month stay blank.
+  const WEEKDAY_LABELS = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
+  rows.forEach((row) => {
+    if (row.day > daysInMonth) {
+      row.outOfMonth = true;
+      return;
+    }
+    const dateKey = `${year}-${String(month).padStart(2, "0")}-${String(row.day).padStart(2, "0")}`;
+    const hasEntry = row.amArrival || row.amDeparture || row.pmArrival || row.pmDeparture;
+    if (!hasEntry && !isWorkDay(officialTime, dateKey)) {
+      row.restDayLabel = WEEKDAY_LABELS[new Date(`${dateKey}T00:00:00Z`).getUTCDay()];
+    }
+  });
+
   if (officialTime) {
     rows.forEach((row) => {
       if (row.day > daysInMonth) return;
@@ -685,9 +700,11 @@ const drawFittedText = (doc, text, x, y, width, { maxSize = 6, minSize = 3.5 } =
 
 const drawTextInCell = (doc, text, x, y, width, height, options = {}) => {
   const value = String(text == null ? "" : text);
-  const { size = 7, bold = false, align = "center" } = options;
-  doc.font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(size);
-  doc.text(value, x + 1, y + ((height - size) / 2) - 1, { width: width - 2, align });
+  if (!value) return;
+  const { size = 7, bold = false, italic = false, align = "center" } = options;
+  doc.font(bold ? "Helvetica-Bold" : italic ? "Helvetica-Oblique" : "Helvetica").fontSize(size);
+  // One line only: text never wraps into the next row.
+  doc.text(value, x + 1, y + ((height - size) / 2) + 0.5, { width: width - 2, align, lineBreak: false, ellipsis: true });
 };
 
 const drawCscForm48 = (doc, {
@@ -725,93 +742,83 @@ const drawCscForm48 = (doc, {
   doc.text(monthLabel, left + 92, nameTop + 34, { width: width - 100, align: "left" });
   doc.moveTo(left + 88, nameTop + 46).lineTo(right, nameTop + 46).stroke();
 
+  // Official hours: labels in the middle, values on the right with room to read them.
+  const hoursLabelX = left + width * 0.42;
+  const hoursValueX = left + width * 0.62;
+  const hoursValueWidth = right - hoursValueX;
   doc.font("Helvetica-Oblique").fontSize(7);
-  doc.text("Official hours for arrival", left + 6, nameTop + 50, { width: 110, align: "left" });
-  doc.text("Regular days", left + width - 118, nameTop + 50, { width: 60, align: "left" });
-  doc.text("and departure", left + 6, nameTop + 58, { width: 110, align: "left" });
-  doc.text("Saturdays", left + width - 118, nameTop + 58, { width: 60, align: "left" });
-  doc.moveTo(left + width - 58, nameTop + 56).lineTo(right, nameTop + 56).stroke();
-  doc.moveTo(left + width - 58, nameTop + 64).lineTo(right, nameTop + 64).stroke();
+  doc.text("Official hours for arrival", left + 6, nameTop + 50, { width: hoursLabelX - left - 8, align: "left", lineBreak: false });
+  doc.text("and departure", left + 6, nameTop + 58, { width: hoursLabelX - left - 8, align: "left", lineBreak: false });
+  doc.text("Regular days", hoursLabelX, nameTop + 50, { width: hoursValueX - hoursLabelX - 2, align: "left", lineBreak: false });
+  doc.text("Saturdays", hoursLabelX, nameTop + 58, { width: hoursValueX - hoursLabelX - 2, align: "left", lineBreak: false });
+  doc.moveTo(hoursValueX, nameTop + 57).lineTo(right, nameTop + 57).stroke();
+  doc.moveTo(hoursValueX, nameTop + 65).lineTo(right, nameTop + 65).stroke();
   if (officialHours.regular) {
-    drawFittedText(doc, officialHours.regular, left + width - 58, nameTop + 49, 58);
-    drawFittedText(doc, officialHours.saturday, left + width - 58, nameTop + 57, 58);
+    drawFittedText(doc, officialHours.regular, hoursValueX, nameTop + 50, hoursValueWidth, { maxSize: 6.5, minSize: 4 });
+    drawFittedText(doc, officialHours.saturday, hoursValueX, nameTop + 58, hoursValueWidth, { maxSize: 6.5, minSize: 4 });
   }
 
-  const tableTop = nameTop + 74;
-  const colWidths = [24, 33, 33, 33, 33, 30, 30];
+  // Columns fill the whole form width: Day | A.M. arrival/departure |
+  // P.M. arrival/departure | Undertime hours/minutes.
+  const tableTop = nameTop + 76;
+  const dayWidth = 26;
+  const timeWidth = (width - dayWidth) * 0.17;
+  const undertimeWidth = (width - dayWidth - timeWidth * 4) / 2;
+  const colWidths = [dayWidth, timeWidth, timeWidth, timeWidth, timeWidth, undertimeWidth, undertimeWidth];
+  const colX = colWidths.reduce((positions, columnWidth) => [...positions, positions[positions.length - 1] + columnWidth], [left]);
   const rowHeight = 12;
-  let cursorX = left;
+  const headerHeight = 12;
+  const vLine = (lineX, top, bottom) => doc.moveTo(lineX, top).lineTo(lineX, bottom).stroke();
 
-  const headerHeightTop = 12;
-  const headerHeightBottom = 12;
+  // Header (two rows).
+  const headerBottom = tableTop + headerHeight * 2;
+  doc.rect(left, tableTop, width, headerHeight * 2).stroke();
+  [1, 3, 5].forEach((index) => vLine(colX[index], tableTop, headerBottom));
+  doc.moveTo(colX[1], tableTop + headerHeight).lineTo(right, tableTop + headerHeight).stroke();
+  [2, 4, 6].forEach((index) => vLine(colX[index], tableTop + headerHeight, headerBottom));
+  drawTextInCell(doc, "Day", colX[0], tableTop, colWidths[0], headerHeight * 2, { size: 7, bold: true });
+  [["A.M.", 1], ["P.M.", 3], ["Undertime", 5]].forEach(([label, index]) => {
+    drawTextInCell(doc, label, colX[index], tableTop, colWidths[index] * 2, headerHeight, { size: 7, bold: true });
+  });
+  ["Arrival", "Departure", "Arrival", "Departure", "Hours", "Minutes"].forEach((label, offset) => {
+    drawTextInCell(doc, label, colX[offset + 1], tableTop + headerHeight, colWidths[offset + 1], headerHeight, { size: 6, bold: true });
+  });
 
-  doc.rect(left, tableTop, width, headerHeightTop + headerHeightBottom).stroke();
+  // Form 48 times are written without AM/PM (the column says which): 7:57, 12:49.
+  const compactTime = (value) => {
+    const match = String(value || "").trim().match(/^0?(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP]M)?$/i);
+    return match ? `${match[1]}:${match[2]}` : String(value || "");
+  };
 
-  doc.moveTo(cursorX + colWidths[0], tableTop).lineTo(cursorX + colWidths[0], tableTop + headerHeightTop + headerHeightBottom).stroke();
-  drawTextInCell(doc, "Day", cursorX, tableTop, colWidths[0], headerHeightTop + headerHeightBottom, { size: 7, bold: true });
-  cursorX += colWidths[0];
-
-  const amGroupWidth = colWidths[1] + colWidths[2];
-  doc.rect(cursorX, tableTop, amGroupWidth, headerHeightTop).stroke();
-  drawTextInCell(doc, "A.M.", cursorX, tableTop, amGroupWidth, headerHeightTop, { size: 7, bold: true });
-  drawTextInCell(doc, "Arrival", cursorX, tableTop + headerHeightTop, colWidths[1], headerHeightBottom, { size: 6, bold: true });
-  drawTextInCell(doc, "Departure", cursorX + colWidths[1], tableTop + headerHeightTop, colWidths[2], headerHeightBottom, { size: 6, bold: true });
-  doc.moveTo(cursorX + colWidths[1], tableTop + headerHeightTop).lineTo(cursorX + colWidths[1], tableTop + headerHeightTop + headerHeightBottom).stroke();
-  cursorX += amGroupWidth;
-
-  const pmGroupWidth = colWidths[3] + colWidths[4];
-  doc.rect(cursorX, tableTop, pmGroupWidth, headerHeightTop).stroke();
-  drawTextInCell(doc, "P.M.", cursorX, tableTop, pmGroupWidth, headerHeightTop, { size: 7, bold: true });
-  drawTextInCell(doc, "Arrival", cursorX, tableTop + headerHeightTop, colWidths[3], headerHeightBottom, { size: 6, bold: true });
-  drawTextInCell(doc, "Departure", cursorX + colWidths[3], tableTop + headerHeightTop, colWidths[4], headerHeightBottom, { size: 6, bold: true });
-  doc.moveTo(cursorX + colWidths[3], tableTop + headerHeightTop).lineTo(cursorX + colWidths[3], tableTop + headerHeightTop + headerHeightBottom).stroke();
-  cursorX += pmGroupWidth;
-
-  const undGroupWidth = colWidths[5] + colWidths[6];
-  doc.rect(cursorX, tableTop, undGroupWidth, headerHeightTop).stroke();
-  drawTextInCell(doc, "Undertime", cursorX, tableTop, undGroupWidth, headerHeightTop, { size: 7, bold: true });
-  drawTextInCell(doc, "Hours", cursorX, tableTop + headerHeightTop, colWidths[5], headerHeightBottom, { size: 6, bold: true });
-  drawTextInCell(doc, "Minutes", cursorX + colWidths[5], tableTop + headerHeightTop, colWidths[6], headerHeightBottom, { size: 6, bold: true });
-  doc.moveTo(cursorX + colWidths[5], tableTop + headerHeightTop).lineTo(cursorX + colWidths[5], tableTop + headerHeightTop + headerHeightBottom).stroke();
-
-  let rowY = tableTop + headerHeightTop + headerHeightBottom;
-
+  let rowY = headerBottom;
   rows.forEach((row) => {
-    let rowX = left;
-    const values = [
-      row.day,
-      row.amArrival,
-      row.amDeparture,
-      row.pmArrival,
-      row.pmDeparture,
-      row.undertimeHours,
-      row.undertimeMinutes
-    ];
-
-    colWidths.forEach((columnWidth, columnIndex) => {
-      doc.rect(rowX, rowY, columnWidth, rowHeight).stroke();
-      drawTextInCell(doc, values[columnIndex], rowX, rowY, columnWidth, rowHeight, { size: 7, bold: columnIndex === 0 });
-      rowX += columnWidth;
-    });
-
+    doc.rect(left, rowY, width, rowHeight).stroke();
+    drawTextInCell(doc, row.day, colX[0], rowY, colWidths[0], rowHeight, { size: 7, bold: true });
+    if (row.restDayLabel) {
+      // Rest day: the A.M. and P.M. cells are merged and labelled.
+      [1, 5, 6].forEach((index) => vLine(colX[index], rowY, rowY + rowHeight));
+      drawTextInCell(doc, row.restDayLabel, colX[1], rowY, colX[5] - colX[1], rowHeight, { size: 6.5, italic: true });
+    } else {
+      [1, 2, 3, 4, 5, 6].forEach((index) => vLine(colX[index], rowY, rowY + rowHeight));
+      [row.amArrival, row.amDeparture, row.pmArrival, row.pmDeparture].forEach((value, offset) => {
+        drawTextInCell(doc, compactTime(value), colX[offset + 1], rowY, colWidths[offset + 1], rowHeight, { size: 7.5 });
+      });
+    }
+    // Undertime of minutes only leaves the Hours cell blank instead of "0".
+    const undertimeHours = Number(row.undertimeHours) > 0 ? row.undertimeHours : "";
+    drawTextInCell(doc, undertimeHours, colX[5], rowY, colWidths[5], rowHeight, { size: 7.5 });
+    drawTextInCell(doc, row.undertimeMinutes, colX[6], rowY, colWidths[6], rowHeight, { size: 7.5 });
     rowY += rowHeight;
   });
 
+  // Total row: one label cell, then the undertime totals.
   const totalUndertime = rows.reduce((sum, row) => sum + (row.undertimeTotal || 0), 0);
-  let totalX = left;
-  colWidths.forEach((columnWidth, columnIndex) => {
-    doc.rect(totalX, rowY, columnWidth, rowHeight).stroke();
-    if (columnIndex === 1) {
-      drawTextInCell(doc, "Total", totalX, rowY, colWidths[1] + colWidths[2] + colWidths[3] + colWidths[4], rowHeight, { size: 8, align: "right" });
-    }
-    if (columnIndex === 5 && totalUndertime > 0) {
-      drawTextInCell(doc, String(Math.floor(totalUndertime / 60)), totalX, rowY, columnWidth, rowHeight, { size: 7, bold: true });
-    }
-    if (columnIndex === 6 && totalUndertime > 0) {
-      drawTextInCell(doc, String(totalUndertime % 60), totalX, rowY, columnWidth, rowHeight, { size: 7, bold: true });
-    }
-    totalX += columnWidth;
-  });
+  doc.rect(left, rowY, width, rowHeight).stroke();
+  [5, 6].forEach((index) => vLine(colX[index], rowY, rowY + rowHeight));
+  drawTextInCell(doc, "Total", left, rowY, colX[5] - left - 4, rowHeight, { size: 7.5, bold: true, align: "right" });
+  drawTextInCell(doc, totalUndertime >= 60 ? String(Math.floor(totalUndertime / 60)) : "", colX[5], rowY, colWidths[5], rowHeight, { size: 7.5, bold: true });
+  drawTextInCell(doc, totalUndertime > 0 ? String(totalUndertime % 60) : "", colX[6], rowY, colWidths[6], rowHeight, { size: 7.5, bold: true });
+  rowY += rowHeight;
 
   const statementTop = rowY + 18;
   doc.font("Helvetica-Oblique").fontSize(6.5);

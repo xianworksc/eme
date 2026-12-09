@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { AlertCircle, CalendarClock, Loader2, X } from "lucide-react";
 import OfficialTimeEditor from "./OfficialTimeEditor";
+import WeeklyTimetable from "./WeeklyTimetable";
 import {
   FALLBACK_PRESETS,
   describeOfficialTime,
   toEditableSchedule,
   toSchedulePayload,
-  validateSchedule
+  validateSchedule,
+  weeklyTimetable
 } from "../utils/officialTime";
 
 /**
@@ -86,7 +88,7 @@ export default function OfficialTimeModal({
         aria-labelledby="official-time-title"
         onSubmit={submit}
         noValidate
-        className={`flex max-h-[calc(100vh-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border shadow-2xl ${panel}`}
+        className={`flex max-h-[calc(100vh-2rem)] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border shadow-2xl ${panel}`}
       >
         <div className={`flex items-start justify-between gap-4 border-b px-5 py-4 ${divider}`}>
           <div className="min-w-0">
@@ -127,12 +129,19 @@ export default function OfficialTimeModal({
           {mode === "custom" ? (
             <OfficialTimeEditor value={draft} onChange={setDraft} presets={presets} isDarkMode={isDarkMode} disabled={saving} />
           ) : (
-            <div className={`flex items-start gap-2 rounded-xl border p-3 text-sm ${isDarkMode ? "border-slate-700 bg-slate-900/50" : "border-slate-200 bg-slate-50"}`}>
-              <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-              <span>
-                Attendance and payroll will use <strong>{describeOfficialTime(inherited)}</strong>. If that schedule changes later, this one follows it.
-              </span>
-            </div>
+            <>
+              <div className={`flex items-start gap-2 rounded-xl border p-3 text-sm ${isDarkMode ? "border-slate-700 bg-slate-900/50" : "border-slate-200 bg-slate-50"}`}>
+                <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                <span>
+                  Attendance and payroll will use <strong>{describeOfficialTime(inherited)}</strong>. If that schedule changes later, this one follows it.
+                </span>
+              </div>
+              <div>
+                <span className="mb-1.5 block text-sm font-medium">Weekly schedule</span>
+                <WeeklyTimetable days={weeklyTimetable(inherited)} isDarkMode={isDarkMode} />
+                <p className={`mt-1.5 text-xs ${muted}`}>To set different hours here, choose “Set a specific official time”.</p>
+              </div>
+            </>
           )}
 
           {footnote && <p className={`text-xs ${muted}`}>{footnote}</p>}

@@ -12,6 +12,14 @@
  * A schedule decides which days are workdays (so a 4-day employee is not
  * marked absent on Fridays), when an arrival is late, and how much
  * undertime a day has.
+ *
+ * The same hours apply to every workday (timeIn/timeOut/break), unless the
+ * schedule has `days`: the morning, afternoon and evening hours of each day
+ * of the week (index 0 = Sunday … 6 = Saturday), e.g.
+ *   days[6] = { morning: { in: "08:00", out: "12:00" }, afternoon: null, evening: null }
+ * A day without hours is a rest day. timeIn/timeOut/break then describe the
+ * first workday of the week, and every function that takes a date uses that
+ * day's own hours.
  */
 
 export const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -55,6 +63,11 @@ export const OFFICIAL_TIME_PRESETS = {
 
 export const DEFAULT_OFFICIAL_TIME = Object.freeze({ ...OFFICIAL_TIME_PRESETS.standard });
 
+export const DAY_PERIODS = ["morning", "afternoon", "evening"];
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+// Monday first, as on the weekly table.
+const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
+
 /**
  * "07:30", "7:30 AM", "07:30:00", "13:05 PM" → minutes after midnight, or
  * null. Matches the leniency of the biometric punch parser.
@@ -93,8 +106,82 @@ const breakMinutesOf = (schedule) => {
   return start !== null && end !== null && end > start ? end - start : 0;
 };
 
+/** Working periods of one day of `days`, as [{ start, end }] in minutes. */
+const sessionsOfEntry = (entry) => DAY_PERIODS
+  .map((period) => entry?.[period])
+  .filter((session) => session && parseClock(session.in) !== null && parseClock(session.out) !== null)
+  .map((session) => ({ start: parseClock(session.in), end: parseClock(session.out) }));
+
+const minutesOfSessions = (sessions) => sessions.reduce((total, session) => total + Math.max(0, session.end - session.start), 0);
+
+const emptyDay = () => ({ morning: null, afternoon: null, evening: null });
+
+/**
+ * The morning/afternoon/evening hours of every day that the uniform fields
+ * describe: with a break, morning = time in → break and afternoon = break →
+ * time out; without one, a single period by the time of day it starts.
+ */
+export const uniformDays = (schedule) => Array.from({ length: 7 }, (_, day) => {
+  const entry = emptyDay();
+  if (!(schedule?.workDays || []).includes(day) || !schedule.timeIn || !schedule.timeOut) return entry;
+  if (schedule.breakStart && schedule.breakEnd) {
+    entry.morning = { in: schedule.timeIn, out: schedule.breakStart };
+    entry.afternoon = { in: schedule.breakEnd, out: schedule.timeOut };
+    return entry;
+  }
+  const start = parseClock(schedule.timeIn);
+  entry[start < 12 * 60 ? "morning" : start < 18 * 60 ? "afternoon" : "evening"] = { in: schedule.timeIn, out: schedule.timeOut };
+  return entry;
+});
+
+/** Morning/afternoon/evening hours of every day of the week (for display). */
+export const weeklyTimetable = (schedule) => (Array.isArray(schedule?.days) ? schedule.days : uniformDays(schedule));
+
+/**
+ * Checks the hours of each day. Each period needs both times, ends after it
+ * starts, and starts after the earlier period ends (no overnight periods).
+ * Returns { days } or { error }.
+ */
+const validateDays = (rawDays) => {
+  const list = Array.isArray(rawDays) ? rawDays : Array.from({ length: 7 }, (_, day) => rawDays?.[day] ?? rawDays?.[String(day)]);
+  if (list.length !== 7) return { error: "Give the hours of all 7 days of the week." };
+  const days = [];
+  for (let day = 0; day < 7; day += 1) {
+    const entry = list[day] || {};
+    const normalized = emptyDay();
+    let previousEnd = null;
+    let total = 0;
+    for (const period of DAY_PERIODS) {
+      const raw = entry[period] || {};
+      const inText = String(raw.in ?? raw.timeIn ?? "").trim();
+      const outText = String(raw.out ?? raw.timeOut ?? "").trim();
+      if (!inText && !outText) continue;
+      const start = parseClock(inText);
+      const end = parseClock(outText);
+      if (start === null || end === null) return { error: `${DAY_NAMES[day]} ${period}: enter both a time in and a time out.` };
+      if (end <= start) return { error: `${DAY_NAMES[day]} ${period}: time out must be later than time in.` };
+      if (previousEnd !== null && start < previousEnd) return { error: `${DAY_NAMES[day]}: the ${period} must start after the earlier period ends.` };
+      previousEnd = end;
+      total += end - start;
+      normalized[period] = { in: toClock(start), out: toClock(end) };
+    }
+    if (total > 16 * 60) return { error: `${DAY_NAMES[day]}: a workday cannot exceed 16 hours.` };
+    days.push(normalized);
+  }
+  return { days };
+};
+
 /** Minutes of work required per workday (time out − time in − break). */
 export const requiredMinutesPerDay = (schedule) => {
+  // One day's own periods (see scheduleOnDate).
+  if (Array.isArray(schedule?.daySessions)) return minutesOfSessions(schedule.daySessions);
+  // Hours that differ by day: the average workday.
+  if (Array.isArray(schedule?.days)) {
+    const workDays = schedule.workDays || [];
+    if (!workDays.length) return 0;
+    const total = workDays.reduce((sum, day) => sum + minutesOfSessions(sessionsOfEntry(schedule.days[day])), 0);
+    return Math.round(total / workDays.length);
+  }
   const timeIn = parseClock(schedule?.timeIn);
   const timeOut = parseClock(schedule?.timeOut);
   if (timeIn === null || timeOut === null) return 0;
@@ -108,6 +195,33 @@ export const validateOfficialTime = (raw) => {
   if (!raw || typeof raw !== "object") return { error: "Official time is required." };
 
   const arrangement = ARRANGEMENTS.includes(raw.arrangement) ? raw.arrangement : "custom";
+
+  // Hours set day by day (not for flexitime, whose arrival window is the same every day).
+  if (raw.days && arrangement !== "flexitime") {
+    const { days, error } = validateDays(raw.days);
+    if (error) return { error };
+    const workDays = days.map((entry, day) => (sessionsOfEntry(entry).length ? day : null)).filter((day) => day !== null);
+    if (workDays.length === 0) return { error: "Set the hours of at least one day." };
+    const graceValue = Number(raw.graceMinutes ?? 0);
+    if (!Number.isFinite(graceValue) || graceValue < 0 || graceValue > 60) {
+      return { error: "Grace period must be between 0 and 60 minutes." };
+    }
+    const sessions = sessionsOfEntry(days[WEEK_ORDER.find((day) => workDays.includes(day))]);
+    const derived = {
+      arrangement,
+      workDays,
+      timeIn: toClock(sessions[0].start),
+      timeOut: toClock(sessions[sessions.length - 1].end),
+      breakStart: sessions.length > 1 ? toClock(sessions[0].end) : null,
+      breakEnd: sessions.length > 1 ? toClock(sessions[1].start) : null,
+      flexibleUntil: null,
+      graceMinutes: Math.round(graceValue)
+    };
+    // Every day the same: store it the simple way.
+    const sameEveryDay = JSON.stringify(uniformDays(derived)) === JSON.stringify(days);
+    return { value: sameEveryDay ? derived : { ...derived, days } };
+  }
+
   const workDays = Array.isArray(raw.workDays)
     ? [...new Set(raw.workDays.map(Number))].filter((day) => Number.isInteger(day) && day >= 0 && day <= 6).sort((a, b) => a - b)
     : [];
@@ -192,6 +306,31 @@ export const isWorkDay = (schedule, date) => {
   return day !== null && (schedule?.workDays || DEFAULT_OFFICIAL_TIME.workDays).includes(day);
 };
 
+/**
+ * The schedule of one date: with `days`, timeIn/timeOut/break and the
+ * required minutes come from that day's own periods. Without `days` it is
+ * the schedule itself.
+ */
+export const scheduleOnDate = (schedule, date) => {
+  if (!Array.isArray(schedule?.days)) return schedule;
+  const day = dayOfDate(date);
+  if (day === null) return schedule;
+  const sessions = sessionsOfEntry(schedule.days[day]);
+  if (!sessions.length) return schedule;
+  const { days: _days, ...rest } = schedule;
+  return {
+    ...rest,
+    timeIn: toClock(sessions[0].start),
+    timeOut: toClock(sessions[sessions.length - 1].end),
+    breakStart: sessions.length > 1 ? toClock(sessions[0].end) : null,
+    breakEnd: sessions.length > 1 ? toClock(sessions[1].start) : null,
+    daySessions: sessions
+  };
+};
+
+/** Minutes of work required on a date (0 on rest days). */
+export const requiredMinutesOn = (schedule, date) => (isWorkDay(schedule, date) ? requiredMinutesPerDay(scheduleOnDate(schedule, date)) : 0);
+
 /** Number of scheduled workdays between two "YYYY-MM-DD" dates, inclusive. */
 export const countWorkDays = (schedule, startDate, endDate) => {
   const start = new Date(`${String(startDate).slice(0, 10)}T00:00:00.000Z`);
@@ -205,14 +344,15 @@ export const countWorkDays = (schedule, startDate, endDate) => {
 };
 
 /** Latest on-time arrival in minutes (latest flexi arrival or time in, plus grace). */
-export const lateCutoffMinutes = (schedule) => {
+export const lateCutoffMinutes = (schedule, date) => {
+  if (date) schedule = scheduleOnDate(schedule, date);
   const base = parseClock(schedule?.flexibleUntil) ?? parseClock(schedule?.timeIn);
   return base === null ? null : base + Number(schedule?.graceMinutes || 0);
 };
 
-export const isLateArrival = (schedule, arrival) => {
+export const isLateArrival = (schedule, arrival, date) => {
   const minutes = typeof arrival === "number" ? arrival : parseClock(arrival);
-  const cutoff = lateCutoffMinutes(schedule);
+  const cutoff = lateCutoffMinutes(schedule, date);
   return minutes !== null && cutoff !== null && minutes > cutoff;
 };
 
@@ -220,9 +360,10 @@ export const isLateArrival = (schedule, arrival) => {
  * Tardiness and undertime for one day, from the first arrival and the last
  * departure. Fixed schedules expect the official time out; flexitime expects
  * (actual start + required hours + break), where the start is clamped to the
- * flexible window.
+ * flexible window. Pass `date` when the hours differ by day.
  */
-export const evaluateWorkDay = (schedule, { arrival, departure } = {}) => {
+export const evaluateWorkDay = (schedule, { arrival, departure, date } = {}) => {
+  if (date) schedule = scheduleOnDate(schedule, date);
   const arrivalMinutes = typeof arrival === "number" ? arrival : parseClock(arrival);
   const departureMinutes = typeof departure === "number" ? departure : parseClock(departure);
   const timeIn = parseClock(schedule?.timeIn);
@@ -258,6 +399,10 @@ const formatDays = (workDays = []) => {
 /** Human summary, e.g. "Mon–Thu, 7:00 AM – 6:00 PM (10 hrs/day)". */
 export const describeOfficialTime = (schedule) => {
   if (!schedule) return "";
+  if (Array.isArray(schedule.days)) {
+    const weekly = weeklyHours(schedule);
+    return `${formatDays(schedule.workDays)}, hours vary by day (${Number.isInteger(weekly) ? weekly : weekly.toFixed(1)} hrs/week)`;
+  }
   const hours = requiredMinutesPerDay(schedule) / 60;
   const hoursText = `${Number.isInteger(hours) ? hours : hours.toFixed(1)} hrs/day`;
   const times = schedule.flexibleUntil
@@ -266,7 +411,12 @@ export const describeOfficialTime = (schedule) => {
   return `${formatDays(schedule.workDays)}, ${times} (${hoursText})`;
 };
 
-export const weeklyHours = (schedule) => (requiredMinutesPerDay(schedule) * (schedule?.workDays?.length || 0)) / 60;
+export const weeklyHours = (schedule) => {
+  if (Array.isArray(schedule?.days)) {
+    return (schedule.workDays || []).reduce((sum, day) => sum + minutesOfSessions(sessionsOfEntry(schedule.days[day])), 0) / 60;
+  }
+  return (requiredMinutesPerDay(schedule) * (schedule?.workDays?.length || 0)) / 60;
+};
 
 /**
  * Effective schedule for an employee: personal override → office schedule →
@@ -313,9 +463,11 @@ export const workedMinutesOf = (record) => {
  * Evaluates an attendance record against the schedule:
  * { workDay, late, lateMinutes, earlyOutMinutes, undertimeMinutes, workedMinutes, status }
  */
-export const evaluateAttendanceRecord = (schedule, record) => {
+export const evaluateAttendanceRecord = (scheduleOfWeek, record) => {
   const date = String(record?.attendanceDate || "").slice(0, 10);
-  const workDay = isWorkDay(schedule, date);
+  const workDay = isWorkDay(scheduleOfWeek, date);
+  // That day's own hours when they differ by day.
+  const schedule = scheduleOnDate(scheduleOfWeek, date);
   const { arrival, departure } = punchesOf(record);
   const late = workDay && isLateArrival(schedule, arrival);
   const day = workDay ? evaluateWorkDay(schedule, { arrival, departure }) : null;

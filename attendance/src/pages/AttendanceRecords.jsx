@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { FALLBACK_PRESETS, describeOfficialTime, evaluateWorkDay, formatDuration, isWorkDay, requiredMinutesPerDay } from "../utils/officialTime";
+import { FALLBACK_PRESETS, describeOfficialTime, evaluateWorkDay, formatDuration, isWorkDay, requiredMinutesPerDay, scheduleOnDate } from "../utils/officialTime";
 import { Upload, FileDown, LogOut, UserCircle, X, FileSpreadsheet, Loader, CheckCircle, AlertCircle, Eye, BrainCircuit, Search } from "lucide-react";
 import PageSkeleton from "../components/PageSkeleton";
 import SidebarBranding from "../components/SidebarBranding";
@@ -442,12 +442,13 @@ export default function AttendanceRecords() {
         const evaluation = evaluateWorkDay(
           officialTime,
           record.amTimeIn || record.timeIn || record.noonTimeIn || record.pmTimeIn,
-          record.pmTimeOut || record.timeOut || record.noonTimeOut || record.amTimeOut
+          record.pmTimeOut || record.timeOut || record.noonTimeOut || record.amTimeOut,
+          key
         );
         if (!evaluation) status = "Incomplete";
         else if (evaluation.earlyOutMinutes > 0) status = `Undertime ${formatDuration(evaluation.undertimeMinutes)}`;
         else if (evaluation.lateMinutes > 0) status = `Late ${formatDuration(evaluation.lateMinutes)}`;
-        else status = minutes > requiredMinutesPerDay(officialTime) ? "Overtime" : "Present";
+        else status = minutes > requiredMinutesPerDay(scheduleOnDate(officialTime, key)) ? "Overtime" : "Present";
       }
       rows.push({
         key,

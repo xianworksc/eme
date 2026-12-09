@@ -15,13 +15,16 @@ import { detectSharedPunchPatterns } from "../utils/fakeAttendanceReview.js";
 import { detectSuddenScheduleInconsistencies } from "../utils/scheduleInconsistency.js";
 import { buildPossibleTimeTheftReview } from "../utils/possibleTimeTheftReview.js";
 import {
+  DAY_PERIODS,
   countWorkDays,
   describeOfficialTime,
   evaluateAttendanceRecord,
   evaluateWorkDay,
   formatClock12,
   isWorkDay,
-  officialTimePayload
+  officialTimePayload,
+  scheduleOnDate,
+  weeklyTimetable
 } from "../utils/officialTime.js";
 import { getOfficialTimeConfig, resolveUserOfficialTime } from "../utils/officialTimeService.js";
 
@@ -618,7 +621,7 @@ const buildDayRows = (records, yearMonth, officialTime = null) => {
       if (!isWorkDay(officialTime, dateKey)) return;
       const arrival = row.__mins.amArrival ?? row.__mins.pmArrival;
       const departure = row.__mins.pmDeparture ?? row.__mins.amDeparture;
-      const evaluation = evaluateWorkDay(officialTime, { arrival, departure });
+      const evaluation = evaluateWorkDay(officialTime, { arrival, departure, date: dateKey });
       if (!evaluation || evaluation.undertimeMinutes <= 0) return;
       row.undertimeTotal = evaluation.undertimeMinutes;
       row.undertimeHours = String(Math.floor(evaluation.undertimeMinutes / 60));
@@ -636,17 +639,27 @@ const buildDayRows = (records, yearMonth, officialTime = null) => {
 /** Text for the "Official hours for arrival and departure" lines of Form 48. */
 const describeFormOfficialHours = (officialTime) => {
   if (!officialTime) return { regular: "", saturday: "" };
-  const { timeIn, timeOut, breakStart, breakEnd, flexibleUntil, workDays } = officialTime;
+  const { timeIn, flexibleUntil, workDays } = officialTime;
   // Form 48 convention: compact clock times without AM/PM, e.g. 7:00-12:00, 1:00-6:00.
   const compact = (value) => formatClock12(value).replace(/\s?[AP]M$/, "");
-  const days = describeOfficialTime(officialTime).split(",")[0];
-  let hours;
-  if (flexibleUntil) hours = `in ${compact(timeIn)}-${compact(flexibleUntil)}`;
-  else if (breakStart && breakEnd) hours = `${compact(timeIn)}-${compact(breakStart)}, ${compact(breakEnd)}-${compact(timeOut)}`;
-  else hours = `${compact(timeIn)}-${compact(timeOut)}`;
+  // The morning, afternoon and evening periods of one day of the week.
+  const hoursOfDay = (day) => DAY_PERIODS
+    .map((period) => weeklyTimetable(officialTime)[day]?.[period])
+    .filter(Boolean)
+    .map((session) => `${compact(session.in)}-${compact(session.out)}`)
+    .join(", ");
+  if (flexibleUntil) {
+    const hours = `in ${compact(timeIn)}-${compact(flexibleUntil)}`;
+    return { regular: `${describeOfficialTime(officialTime).split(",")[0]} ${hours}`, saturday: workDays.includes(6) ? hours : "Rest day" };
+  }
+  // Regular days: Monday to Friday (the first one worked, when they differ).
+  const weekdays = workDays.filter((day) => day >= 1 && day <= 5);
+  const regularHours = weekdays.length ? hoursOfDay(weekdays[0]) : "";
+  const differs = weekdays.some((day) => hoursOfDay(day) !== regularHours);
+  const weekdayLabel = weekdays.length ? describeOfficialTime({ ...officialTime, days: undefined, workDays: weekdays }).split(",")[0] : "";
   return {
-    regular: `${days} ${hours}`,
-    saturday: workDays.includes(6) ? hours : "Rest day"
+    regular: weekdays.length ? `${weekdayLabel} ${regularHours}${differs ? " (varies by day)" : ""}` : "Rest day",
+    saturday: workDays.includes(6) ? hoursOfDay(6) : "Rest day"
   };
 };
 
@@ -1694,7 +1707,7 @@ export const getAttendanceByEmployee = async (req, res) => {
       const plainRecord = record.toJSON();
       const timeInCheck = detectSuspiciousTimeIn({
         timeIn: plainRecord.amTimeIn || plainRecord.timeIn,
-        shiftSchedule: formatClock12(officialTime.timeIn)
+        shiftSchedule: formatClock12(scheduleOnDate(officialTime, plainRecord.attendanceDate).timeIn)
       });
       const suddenScheduleInconsistency = scheduleInconsistencies.get(Number(plainRecord.id)) || {
         detected: false,

@@ -15,6 +15,7 @@ import {
   formatDays,
   formatHours,
   requiredMinutesPerDay,
+  weeklyMinutes,
   saveDefaultOfficialTime,
   saveOfficeOfficialTime
 } from "../utils/officialTime";
@@ -227,7 +228,7 @@ export default function OfficialTime() {
                 <div className={`rounded-lg border p-3 ${isDarkMode ? "border-slate-700" : "border-slate-200 bg-white"}`}>
                   <dt className={muted}>Per week</dt>
                   <dd className={`font-semibold tabular-nums ${strong}`}>
-                    {formatHours(requiredMinutesPerDay(defaultSchedule) * defaultSchedule.workDays.length)} hrs
+                    {formatHours(weeklyMinutes(defaultSchedule))} hrs
                   </dd>
                 </div>
               </dl>

@@ -1,3 +1,4 @@
+import WeeklyTimetable from "./WeeklyTimetable";
 import {
   ARRANGEMENT_HINTS,
   ARRANGEMENT_LABELS,
@@ -7,8 +8,12 @@ import {
   formatClock12,
   formatDays,
   formatHours,
+  editableDays,
+  minutesOfDay,
   parseClock,
-  requiredMinutesPerDay
+  requiredMinutesPerDay,
+  uniformDays,
+  workDaysOfTable
 } from "../utils/officialTime";
 
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -16,7 +21,12 @@ const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 /**
  * Controlled editor for one official-time schedule: arrangement presets,
  * workdays, time in/out, break, flexitime window and grace period, plus a
- * live summary of daily and weekly hours.
+ * live summary of daily and weekly hours, and the weekly table of morning,
+ * afternoon and evening hours for each day.
+ *
+ * The fields above the table set the same hours for every workday and
+ * rewrite the table; editing the table sets hours day by day
+ * (`customDays`).
  */
 export default function OfficialTimeEditor({ value, onChange, presets = FALLBACK_PRESETS, isDarkMode, disabled = false }) {
   const muted = isDarkMode ? "text-slate-400" : "text-slate-500";
@@ -24,9 +34,20 @@ export default function OfficialTimeEditor({ value, onChange, presets = FALLBACK
   const subtle = isDarkMode ? "border-slate-700 bg-slate-900/50" : "border-slate-200 bg-slate-50";
 
   const set = (patch) => onChange({ ...value, ...patch });
+  const tableOf = (schedule) => editableDays(uniformDays(schedule));
   // Adjusting hours keeps the arrangement (a 7:30–6:30 compressed week is
   // still a compressed week); changing the days of a preset makes it custom.
-  const edit = (patch) => set(patch);
+  // The same hours then apply to every workday in the weekly table.
+  const edit = (patch) => {
+    const next = { ...value, ...patch };
+    onChange({ ...next, days: tableOf(next), customDays: false });
+  };
+
+  // One cell of the weekly table.
+  const editCell = (day, period, field, text) => {
+    const days = value.days.map((entry, index) => (index === day ? { ...entry, [period]: { ...entry[period], [field]: text } } : entry));
+    set({ days, workDays: workDaysOfTable(days), customDays: true });
+  };
 
   const applyPreset = (key) => {
     const preset = presets[key] || FALLBACK_PRESETS[key];
@@ -34,7 +55,7 @@ export default function OfficialTimeEditor({ value, onChange, presets = FALLBACK
       set({ arrangement: "custom" });
       return;
     }
-    onChange({
+    const next = {
       arrangement: key,
       workDays: [...preset.workDays],
       timeIn: preset.timeIn,
@@ -43,25 +64,32 @@ export default function OfficialTimeEditor({ value, onChange, presets = FALLBACK
       breakEnd: preset.breakEnd || "",
       flexibleUntil: preset.flexibleUntil || "",
       graceMinutes: Number(value.graceMinutes ?? preset.graceMinutes ?? 0)
-    });
+    };
+    onChange({ ...next, days: tableOf(next), customDays: false });
   };
 
   const toggleDay = (day) => {
     const workDays = value.workDays.includes(day)
       ? value.workDays.filter((item) => item !== day)
       : [...value.workDays, day].sort((a, b) => a - b);
-    set({ workDays, arrangement: value.arrangement === "flexitime" ? "flexitime" : "custom" });
+    // A day switched on gets the hours above; a day switched off is cleared.
+    const days = value.days.map((entry, index) => (index === day ? tableOf({ ...value, workDays: workDays.includes(day) ? [day] : [] })[day] : entry));
+    set({ workDays, days, arrangement: value.arrangement === "flexitime" ? "flexitime" : "custom" });
   };
 
   const dailyMinutes = requiredMinutesPerDay(value);
   const breakStartMinutes = parseClock(value.breakStart);
   const breakEndMinutes = parseClock(value.breakEnd);
   const breakMinutes = breakStartMinutes !== null && breakEndMinutes !== null ? Math.max(0, breakEndMinutes - breakStartMinutes) : 0;
-  const weeklyMinutes = dailyMinutes * value.workDays.length;
   const isFlexi = value.arrangement === "flexitime";
+  const byDay = value.customDays && !isFlexi;
+  const dayMinutes = value.workDays.map((day) => minutesOfDay(value.days?.[day]));
+  const weeklyMinutes = byDay ? dayMinutes.reduce((sum, minutes) => sum + minutes, 0) : dailyMinutes * value.workDays.length;
+  const minDay = dayMinutes.length ? Math.min(...dayMinutes) : 0;
+  const maxDay = dayMinutes.length ? Math.max(...dayMinutes) : 0;
 
   return (
-    <fieldset disabled={disabled} className="space-y-4">
+    <fieldset disabled={disabled} className="min-w-0 space-y-4">
       <div>
         <legend className="mb-1.5 text-sm font-medium">Work arrangement</legend>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup">
@@ -170,12 +198,14 @@ export default function OfficialTimeEditor({ value, onChange, presets = FALLBACK
         <div className="min-w-0">
           <p className={`text-xs ${muted}`}>Schedule</p>
           <p className="truncate text-sm font-semibold">{formatDays(value.workDays)}</p>
-          <p className={`truncate text-xs ${muted}`}>{describeTimes(value)}</p>
+          <p className={`truncate text-xs ${muted}`}>{byDay ? "Hours vary by day" : describeTimes(value)}</p>
         </div>
         <div>
           <p className={`text-xs ${muted}`}>Per day</p>
-          <p className="text-sm font-bold tabular-nums sm:text-lg">{formatHours(dailyMinutes)} hrs</p>
-          {breakMinutes > 0 && (
+          <p className="text-sm font-bold tabular-nums sm:text-lg">
+            {byDay ? (minDay === maxDay ? formatHours(maxDay) : `${formatHours(minDay)}–${formatHours(maxDay)}`) : formatHours(dailyMinutes)} hrs
+          </p>
+          {!byDay && breakMinutes > 0 && (
             <p className={`text-xs ${muted}`}>+ {formatHours(breakMinutes)}h break from {formatClock12(value.breakStart)}</p>
           )}
         </div>
@@ -186,6 +216,39 @@ export default function OfficialTimeEditor({ value, onChange, presets = FALLBACK
           </p>
           {weeklyMinutes !== 2400 && <p className={`text-xs ${muted}`}>CSC norm is 40</p>}
         </div>
+      </div>
+
+      <div>
+        <div className="mb-1.5 flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <span className="block text-sm font-medium">Weekly schedule</span>
+            <span className={`block text-xs ${muted}`}>
+              {isFlexi
+                ? "Flexitime uses the same arrival window every day. The table shows the hours when arriving at the earliest time."
+                : "Set the morning, afternoon and evening hours of each day. Leave a day empty for a rest day."}
+            </span>
+          </div>
+          {byDay && (
+            <button
+              type="button"
+              onClick={() => edit({})}
+              className={`rounded-lg border px-2.5 py-1 text-xs font-medium ${isDarkMode ? "border-slate-600 hover:bg-slate-700" : "border-slate-300 hover:bg-slate-100"}`}
+            >
+              Use the same hours every day
+            </button>
+          )}
+        </div>
+        <WeeklyTimetable
+          days={isFlexi ? tableOf(value) : value.days}
+          onChange={isFlexi ? undefined : editCell}
+          isDarkMode={isDarkMode}
+          disabled={disabled}
+        />
+        {byDay && (
+          <p className={`mt-1.5 text-xs ${isDarkMode ? "text-amber-300" : "text-amber-700"}`}>
+            The hours differ by day, so this table is saved. Changing the times above sets the same hours for every workday again.
+          </p>
+        )}
       </div>
     </fieldset>
   );

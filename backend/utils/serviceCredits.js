@@ -19,7 +19,7 @@
 //    week uses half/whole of its longer day) and at most 5 consecutive days
 //    per availment, with prior approval. A CTO day is paid in full.
 
-import { isWorkDay, requiredMinutesPerDay, evaluateWorkDay, punchesOf, workedMinutesOf, parseClock } from "./officialTime.js";
+import { isWorkDay, requiredMinutesPerDay, requiredMinutesOn, evaluateWorkDay, punchesOf, workedMinutesOf, parseClock } from "./officialTime.js";
 
 export const COC_MONTHLY_CAP = 40;
 export const COC_BALANCE_CAP = 120;
@@ -116,18 +116,22 @@ const eachDate = (start, end, fn) => {
 export const ctoUsage = (leave, schedule) => {
   const start = dateOnly(leave.startDate);
   const end = dateOnly(leave.endDate || start);
-  const perDay = hoursPerDayOf(schedule);
   const startFraction = Number(leave.startDayFraction ?? 1);
   const endFraction = Number(leave.endDayFraction ?? 1);
   let days = 0;
+  let hours = 0;
   eachDate(start, end, (key, date) => {
     if (!isWorkDay(schedule, date)) return;
-    if (start === end) days += Math.min(startFraction, endFraction);
-    else if (key === start) days += startFraction;
-    else if (key === end) days += endFraction;
-    else days += 1;
+    let fraction = 1;
+    if (start === end) fraction = Math.min(startFraction, endFraction);
+    else if (key === start) fraction = startFraction;
+    else if (key === end) fraction = endFraction;
+    days += fraction;
+    // That day's official hours (they can differ by day, e.g. a half-day Saturday).
+    const minutes = requiredMinutesOn(schedule, date);
+    hours += fraction * (minutes > 0 ? minutes / 60 : hoursPerDayOf(schedule));
   });
-  return { days: round2(days), hours: round2(days * perDay) };
+  return { days: round2(days), hours: round2(hours) };
 };
 
 /**
@@ -426,7 +430,7 @@ export const suggestCocFromAttendance = ({ records = [], schedule, recordedDates
       }
       continue;
     }
-    const day = evaluateWorkDay(schedule, { arrival, departure });
+    const day = evaluateWorkDay(schedule, { arrival, departure, date });
     const departureMinutes = parseClock(departure);
     const expected = parseClock(day?.expectedDeparture);
     if (!day || departureMinutes === null || expected === null) continue;

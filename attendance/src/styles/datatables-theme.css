@@ -319,6 +319,40 @@ div.dt-button-collection .dt-button.dt-button-active::after {
 	font-weight: 600;
 }
 
+/* The name opens the employee's official time. */
+.employee-dt .dt-person__link {
+	padding: 0;
+	border: 0;
+	background: none;
+	font: inherit;
+	font-weight: 600;
+	text-align: left;
+	cursor: pointer;
+	border-radius: 0.25rem;
+}
+
+.employee-dt .dt-person__link:hover,
+.employee-dt .dt-person__link:focus-visible {
+	color: var(--color-emerald-700);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+	outline: none;
+}
+
+.ui-dark .employee-dt .dt-person__link:hover,
+.ui-dark .employee-dt .dt-person__link:focus-visible {
+	color: var(--color-emerald-300);
+}
+
+.employee-dt .dt-person__link:focus-visible {
+	box-shadow: 0 0 0 2px var(--color-emerald-500);
+}
+
+.employee-dt .dt-dept {
+	color: var(--edt-strong);
+	font-weight: 500;
+}
+
 .employee-dt .dt-person__email {
 	color: var(--edt-muted);
 	font-size: 0.78rem;

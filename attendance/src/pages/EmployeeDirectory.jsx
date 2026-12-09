@@ -98,23 +98,6 @@ const DASH = '<span class="dt-muted">&mdash;</span>';
 // for display.
 const columns = [
   {
-    data: "departmentLabel",
-    title: "Department",
-    name: "department",
-    visible: false
-  },
-  {
-    data: "employeeBiometricId",
-    title: "Employee ID",
-    type: "string",
-    className: "dt-nowrap dt-left",
-    responsivePriority: 5,
-    render: (data, type) => {
-      if (type !== "display") return data || "";
-      return data ? `<span class="dt-mono">${escapeHtml(data)}</span>` : '<span class="dt-muted">Not set</span>';
-    }
-  },
-  {
     data: "CompleteName",
     title: "Employee",
     responsivePriority: 1,
@@ -126,7 +109,30 @@ const columns = [
         ? `<img src="${escapeHtml(row.profilePictureUrl)}" alt="" class="dt-avatar" loading="lazy" />`
         : `<span class="dt-avatar dt-avatar--initials">${escapeHtml(initialsOf(data))}</span>`;
 
-      return `<div class="dt-person">${avatar}<div class="dt-person__text"><span class="dt-person__name">${escapeHtml(data)}</span><span class="dt-person__email">${escapeHtml(row.email || "")}</span></div></div>`;
+      // Clicking the name opens the employee's official time (delegated click on data-ot-edit).
+      return `<div class="dt-person">${avatar}<div class="dt-person__text"><button type="button" class="dt-person__name dt-person__link" data-ot-edit="${escapeHtml(row.id)}" title="Edit the official time of ${escapeHtml(data)}">${escapeHtml(data)}</button><span class="dt-person__email">${escapeHtml(row.email || "")}</span></div></div>`;
+    }
+  },
+  {
+    data: "departmentLabel",
+    title: "Department",
+    name: "department",
+    className: "dt-left",
+    responsivePriority: 2,
+    render: (data, type) => {
+      if (type !== "display") return data || "";
+      return data === UNASSIGNED_DEPARTMENT_LABEL ? `<span class="dt-muted">${escapeHtml(data)}</span>` : `<span class="dt-dept">${escapeHtml(data)}</span>`;
+    }
+  },
+  {
+    data: "employeeBiometricId",
+    title: "Employee ID",
+    type: "string",
+    className: "dt-nowrap dt-left",
+    responsivePriority: 5,
+    render: (data, type) => {
+      if (type !== "display") return data || "";
+      return data ? `<span class="dt-mono">${escapeHtml(data)}</span>` : '<span class="dt-muted">Not set</span>';
     }
   },
   {
@@ -179,7 +185,7 @@ const columns = [
           : "",
         `<span class="dt-ot__source dt-ot__source--${escapeHtml(data.source)}">${escapeHtml(SOURCE_LABELS[data.source] || "")}</span>`
       ].join("");
-      return `<div class="dt-ot"><span class="dt-ot__days">${escapeHtml(days)} ${tags}</span><span class="dt-ot__hours">${escapeHtml(times)} · ${escapeHtml(formatHours(requiredMinutesPerDay(data)))}h/day</span></div>`;
+      return `<div class="dt-ot"><span class="dt-ot__days">${escapeHtml(days)} ${tags}</span><span class="dt-ot__hours">${escapeHtml(times)} · ${escapeHtml(formatHours(requiredMinutesPerDay(data)))}h/day${Array.isArray(data.days) ? " avg" : ""}</span></div>`;
     }
   },
   {
@@ -251,7 +257,7 @@ export default function EmployeeDirectory() {
   const [notice, setNotice] = useState("");
   const [employees, setEmployees] = useState([]);
   const [selectedDepartment, setSelectedDepartment] = useState(ALL_DEPARTMENTS);
-  const [groupByDepartment, setGroupByDepartment] = useState(true);
+  const [groupByDepartment, setGroupByDepartment] = useState(false);
   const [onlyWithoutGrade, setOnlyWithoutGrade] = useState(false);
   const [salarySchedule, setSalarySchedule] = useState(null);
   const [editingEmployee, setEditingEmployee] = useState(null);
@@ -372,8 +378,9 @@ export default function EmployeeDirectory() {
     return {
       pageLength: 25,
       lengthMenu: [10, 25, 50, 100, { label: "All", value: -1 }],
-      order: [[2, "asc"]],
-      ...(groupByDepartment ? { orderFixed: { pre: [[0, "asc"]] } } : {}),
+      // A–Z by employee name (grouped under each department when that is on).
+      order: [[0, "asc"]],
+      ...(groupByDepartment ? { orderFixed: { pre: [[1, "asc"]] } } : {}),
       rowGroup: groupByDepartment
         ? {
             dataSrc: "departmentLabel",

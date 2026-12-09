@@ -3,6 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { FALLBACK_PRESETS, describeOfficialTime, evaluateWorkDay, formatDuration, isWorkDay, requiredMinutesPerDay, scheduleOnDate } from "../utils/officialTime";
 import { Upload, FileDown, LogOut, UserCircle, X, FileSpreadsheet, Loader, CheckCircle, AlertCircle, Eye, BrainCircuit, Search } from "lucide-react";
 import PageSkeleton from "../components/PageSkeleton";
+import DailyTimeRecordTable from "../components/DailyTimeRecordTable";
+import { punchColumnsOf } from "../utils/dailyTimeRecord";
 import SidebarBranding from "../components/SidebarBranding";
 import { useOrganization } from "../utils/organization";
 import SidebarNav from "../components/SidebarNav";
@@ -43,7 +45,8 @@ const formatAttendancePunch = (value) => {
 const dailyAttendanceHours = (record) => {
   const segments = [
     [record?.amTimeIn, record?.amTimeOut || record?.noonTimeOut],
-    [record?.noonTimeIn || record?.pmTimeIn, record?.pmTimeOut]
+    [record?.noonTimeIn || record?.pmTimeIn, record?.pmTimeOut],
+    [record?.eveningTimeIn, record?.eveningTimeOut]
   ];
   let minutes = 0;
   segments.forEach(([start, end]) => {
@@ -101,7 +104,6 @@ export default function AttendanceRecords() {
   const [detailMonth, setDetailMonth] = useState(() => String(new Date().getMonth() + 1));
   const [detailYear, setDetailYear] = useState(() => String(new Date().getFullYear()));
   const [detailSearch, setDetailSearch] = useState("");
-  const [detailPage, setDetailPage] = useState(1);
   const [viewingAttendanceDay, setViewingAttendanceDay] = useState(null);
   const [exportMonth, setExportMonth] = useState(() => String(new Date().getMonth() + 1));
   const [exportYear, setExportYear] = useState(() => String(Math.max(currentYear, 2023)));
@@ -204,7 +206,6 @@ export default function AttendanceRecords() {
       setSelectedEmployee(data.employee || employee);
       setSelectedEmployeeRecords(data.records || []);
       setDetailSearch("");
-      setDetailPage(1);
       setSelectedEmployeeInsight(data.aiInsight || null);
     } catch {
       setError("Connection error while loading employee attendance.");
@@ -364,6 +365,14 @@ export default function AttendanceRecords() {
     if (exportEmployeeId) queryParams.set("employeeId", exportEmployeeId);
     setExporting(true);
 
+    // The tab is opened right away, inside the click, so pop-up blockers allow
+    // it; the PDF is shown in it once the server has generated it.
+    const pdfTab = window.open("", "_blank");
+    if (pdfTab) {
+      pdfTab.document.title = "CSC Form 48";
+      pdfTab.document.body.innerHTML = '<p style="font-family:system-ui,sans-serif;padding:2rem;color:#334155">Preparing CSC Form 48…</p>';
+    }
+
     try {
       const res = await fetch(`${API}/api/attendance/export/csc-form-48?${queryParams.toString()}`, {
         headers: {
@@ -372,28 +381,25 @@ export default function AttendanceRecords() {
       });
 
       if (!res.ok) {
-        const data = await res.json();
+        pdfTab?.close();
+        const data = await res.json().catch(() => ({}));
         setError(data.message || data.error || "Failed to export CSC Form 48.");
         return;
       }
 
       const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
+      const url = window.URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
       setCscPreviewUrl(url);
-      const link = document.createElement("a");
-      const disposition = res.headers.get("Content-Disposition") || "";
-      const matchedFileName = disposition.match(/filename="?([^";]+)"?/i);
-      const fileName = matchedFileName?.[1] || "csc-form-48.pdf";
-
-      link.href = url;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
 
       setShowExportModal(false);
-      setSuccess(exportEmployeeId ? "Employee CSC Form 48 export downloaded." : "CSC Form 48 export downloaded.");
+      if (pdfTab && !pdfTab.closed) {
+        pdfTab.location.href = url;
+        setSuccess(exportEmployeeId ? "Employee CSC Form 48 opened in a new tab." : "CSC Form 48 opened in a new tab.");
+      } else {
+        setSuccess("The browser blocked the new tab. Use “Open PDF” to view CSC Form 48.");
+      }
     } catch {
+      pdfTab?.close();
       setError("Connection error while exporting CSC Form 48.");
     } finally {
       setExporting(false);
@@ -423,56 +429,67 @@ export default function AttendanceRecords() {
     const todayKey = localDateKey(new Date());
     const daysInMonth = new Date(yearNumber, monthNumber, 0).getDate();
     const rows = [];
+    // Every day of the month, in order (like CSC Form 48).
     for (let day = 1; day <= daysInMonth; day += 1) {
       const date = new Date(yearNumber, monthNumber - 1, day);
       const key = localDateKey(date);
-      if (key > todayKey) continue;
       const record = recordByDate.get(key);
       const leave = leaveForDate(key);
+      const future = key > todayKey;
       // Rest days come from the employee's official time (e.g. Friday in a
       // Mon–Thu compressed work week) and are never shown as absences.
       const isScheduledWorkday = isWorkDay(officialTime, key);
-      if (!record && !leave && !isScheduledWorkday) continue;
       const minutes = record ? dailyAttendanceHours(record) : 0;
-      let status = "Absent";
-      if (leave && String(leave.status).toLowerCase() === "approved") status = "On Leave";
-      else if (leave && String(leave.status).toLowerCase() === "pending" && !record) status = "Pending Review";
-      else if (record && !isScheduledWorkday) status = "Rest Day Work";
+      const leaveStatus = String(leave?.status || "").toLowerCase();
+      let status = "";
+      let tone = "other";
+      let undertimeMinutes = 0;
+      if (leave && leaveStatus === "approved") [status, tone] = ["On Leave", "leave"];
+      else if (leave && leaveStatus === "pending" && !record) [status, tone] = ["Pending Review", "leave"];
+      else if (record && !isScheduledWorkday) [status, tone] = ["Rest Day Work", "rest"];
       else if (record) {
         const evaluation = evaluateWorkDay(
           officialTime,
-          record.amTimeIn || record.timeIn || record.noonTimeIn || record.pmTimeIn,
-          record.pmTimeOut || record.timeOut || record.noonTimeOut || record.amTimeOut,
+          record.amTimeIn || record.timeIn || record.noonTimeIn || record.pmTimeIn || record.eveningTimeIn,
+          record.eveningTimeOut || record.pmTimeOut || record.timeOut || record.noonTimeOut || record.amTimeOut,
           key
         );
-        if (!evaluation) status = "Incomplete";
-        else if (evaluation.earlyOutMinutes > 0) status = `Undertime ${formatDuration(evaluation.undertimeMinutes)}`;
-        else if (evaluation.lateMinutes > 0) status = `Late ${formatDuration(evaluation.lateMinutes)}`;
-        else status = minutes > requiredMinutesPerDay(scheduleOnDate(officialTime, key)) ? "Overtime" : "Present";
-      }
+        if (!evaluation) [status, tone] = ["Incomplete", "undertime"];
+        else {
+          undertimeMinutes = evaluation.undertimeMinutes;
+          if (evaluation.earlyOutMinutes > 0) [status, tone] = [evaluation.lateMinutes > 0 ? "Late & Undertime" : "Undertime", "undertime"];
+          else if (evaluation.lateMinutes > 0) [status, tone] = [`Late ${formatDuration(evaluation.lateMinutes)}`, "late"];
+          // A few minutes past the official hours is not overtime: at least 30 minutes more.
+          else [status, tone] = [minutes >= requiredMinutesPerDay(scheduleOnDate(officialTime, key)) + 30 ? "Overtime" : "Present", "present"];
+        }
+      } else if (!isScheduledWorkday) [status, tone] = ["Rest day", "rest"];
+      else if (!future) [status, tone] = ["Absent", "absent"];
       rows.push({
         key,
         date: key,
+        dayNumber: day,
+        dayName: date.toLocaleDateString("en-US", { weekday: "long" }),
         record,
         leave,
+        future,
+        restDay: !isScheduledWorkday,
         minutes,
         status,
-        timeIn: formatAttendancePunch(record?.amTimeIn || record?.timeIn),
-        timeOut: formatAttendancePunch(record?.pmTimeOut || record?.timeOut || record?.amTimeOut || record?.noonTimeOut),
-        remarks: leave && status === "On Leave" ? leave.leaveType || leave.reason || "Approved leave" : record?.remarks || (status === "Absent" ? "No attendance recorded" : "—")
+        tone,
+        undertimeMinutes,
+        punches: punchColumnsOf(record),
+        remarks: leave && status === "On Leave" ? leave.leaveType || leave.reason || "Approved leave" : record?.remarks || ""
       });
     }
     const query = detailSearch.trim().toLowerCase();
-    return rows.reverse().filter((row) => !query || [row.date, row.status, row.remarks, row.timeIn, row.timeOut].some((value) => String(value).toLowerCase().includes(query)));
+    return rows.filter((row) => !query || [row.date, row.dayName, row.status, row.remarks, ...row.punches.flatMap((punch) => [punch.in, punch.out])].some((value) => String(value).toLowerCase().includes(query)));
   }, [selectedEmployee, selectedEmployeeRecords, selectedEmployeeLeaves, detailMonth, detailYear, detailSearch, officialTime]);
 
-  const detailPageSize = 5;
-  const detailPageCount = Math.max(1, Math.ceil(detailRows.length / detailPageSize));
-  const pagedDetailRows = detailRows.slice((detailPage - 1) * detailPageSize, detailPage * detailPageSize);
   const attendanceDays = detailRows.filter((row) => row.record);
   const detailPresentCount = attendanceDays.length;
   const detailAbsentCount = detailRows.filter((row) => row.status === "Absent").length;
   const detailLeaveCount = detailRows.filter((row) => row.status === "On Leave").length;
+  const detailUndertime = detailRows.reduce((sum, row) => sum + (row.undertimeMinutes || 0), 0);
 
   if (pageLoading) {
     return <PageSkeleton dark={isDarkMode} type="dashboard" />;
@@ -578,6 +595,9 @@ export default function AttendanceRecords() {
                 <div className="flex items-center gap-2">
                   <CheckCircle className="h-4 w-4" />
                   {success}
+                  {cscPreviewUrl && /CSC Form 48/.test(success) && (
+                    <a href={cscPreviewUrl} target="_blank" rel="noreferrer" className="ml-1 underline underline-offset-2">Open PDF</a>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -765,15 +785,13 @@ export default function AttendanceRecords() {
               <section className={`mt-6 rounded-3xl border p-4 shadow-sm md:p-6 ${isDarkMode ? "border-slate-700 bg-slate-900" : "border-slate-200 bg-white"}`}>
                 <div className="flex flex-col justify-between gap-4 rounded-2xl bg-gradient-to-r from-blue-950 to-blue-600 p-5 text-white sm:flex-row sm:items-center">
                   <div><h2 className="text-xl font-bold">{selectedEmployee.completeName || selectedEmployee.CompleteName || selectedEmployee.employeeName || selectedEmployee.name || "Employee"} Attendance</h2><p className="text-sm text-blue-100">Attendance Records • {selectedEmployee.department || organization.name}</p></div>
-                  <div className="flex gap-2"><label className="block"><span className="mb-1 block text-xs font-medium text-blue-100">Month</span><select value={detailMonth} onChange={e=>{setDetailMonth(e.target.value);setDetailPage(1)}} className="rounded-lg bg-white px-3 py-2 text-slate-800">{monthOptions.map(m=><option key={m.value} value={m.value}>{m.label}</option>)}</select></label><label className="block"><span className="mb-1 block text-xs font-medium text-blue-100">Year</span><select value={detailYear} onChange={e=>{setDetailYear(e.target.value);setDetailPage(1)}} className="rounded-lg bg-white px-3 py-2 text-slate-800">{yearOptions.map(y=><option key={y}>{y}</option>)}</select></label></div>
+                  <div className="flex gap-2"><label className="block"><span className="mb-1 block text-xs font-medium text-blue-100">Month</span><select value={detailMonth} onChange={e=>{setDetailMonth(e.target.value)}} className="rounded-lg bg-white px-3 py-2 text-slate-800">{monthOptions.map(m=><option key={m.value} value={m.value}>{m.label}</option>)}</select></label><label className="block"><span className="mb-1 block text-xs font-medium text-blue-100">Year</span><select value={detailYear} onChange={e=>{setDetailYear(e.target.value)}} className="rounded-lg bg-white px-3 py-2 text-slate-800">{yearOptions.map(y=><option key={y}>{y}</option>)}</select></label></div>
                 </div>
-                <div className="mt-3 grid grid-cols-2 gap-3 xl:grid-cols-4">{[["Total Records",detailRows.length],["Present",detailPresentCount],["Absent",detailAbsentCount],["On Leave",detailLeaveCount]].map(([label,count])=><div key={label} className={`rounded-xl border p-4 ${isDarkMode?"border-slate-700 bg-slate-800":"border-blue-100 bg-blue-50"}`}><p className="text-sm text-slate-500">{label}</p><p className={`text-2xl font-bold ${isDarkMode?"text-white":"text-slate-900"}`}>{count}</p></div>)}</div>
+                <div className="mt-3 grid grid-cols-2 gap-3 xl:grid-cols-4">{[["Days Present",detailPresentCount],["Absent",detailAbsentCount],["On Leave",detailLeaveCount],["Total Undertime",formatDuration(detailUndertime)]].map(([label,count])=><div key={label} className={`rounded-xl border p-4 ${isDarkMode?"border-slate-700 bg-slate-800":"border-blue-100 bg-blue-50"}`}><p className="text-sm text-slate-500">{label}</p><p className={`text-2xl font-bold ${isDarkMode?"text-white":"text-slate-900"}`}>{count}</p></div>)}</div>
                 {selectedEmployeeInsight&&<div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-slate-800"><BrainCircuit className="mr-2 inline h-4 w-4"/>AI Attendance Insight: {selectedEmployeeInsight.severity} risk ({selectedEmployeeInsight.score||0}/100) — {selectedEmployeeInsight.reason}</div>}
                 {possibleTimeTheftCount>0&&<div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">Possible time-theft indicators on {possibleTimeTheftCount} records. These are review signals, not proof of misconduct.</div>}
-                <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end"><div className={`rounded-xl border px-3 py-2 text-sm ${isDarkMode?"border-slate-700 text-slate-300":"border-slate-200 text-slate-700"}`}>{selectedEmployee.department||"Unassigned"}</div><div className={`rounded-xl border px-3 py-2 text-sm ${isDarkMode?"border-emerald-500/30 text-emerald-200":"border-emerald-200 bg-emerald-50 text-emerald-800"}`} title="Official time used for late, undertime and absences">Official time: {describeOfficialTime(officialTime)}</div><label className="block min-w-0 flex-1"><span className={`mb-1 block text-xs font-medium ${isDarkMode?"text-slate-300":"text-slate-600"}`}>Search records</span><input value={detailSearch} onChange={e=>{setDetailSearch(e.target.value);setDetailPage(1)}} placeholder="Search date or remarks..." className={`w-full rounded-xl border px-3 py-2 ${isDarkMode?"border-slate-700 bg-slate-800 text-white":"border-slate-200"}`}/></label><button onClick={()=>setDetailPage(1)} className="rounded-xl bg-blue-600 px-4 py-2 text-white">Filter</button><button onClick={()=>{setExportMonth(detailMonth);setExportYear(detailYear);setExportEmployeeId(String(selectedEmployee.id));setError("");setShowExportModal(true)}} className="rounded-xl border border-blue-300 px-4 py-2 text-blue-700">Export</button></div>
-                <div className={`mt-3 overflow-x-auto rounded-xl border ${isDarkMode?"border-slate-700":"border-blue-100"}`}><table className="w-full min-w-[820px] text-left text-sm"><thead className="bg-blue-900 text-xs uppercase text-white"><tr>{["Date","Time In","Time Out","Total Hours","Status","Remarks","Action"].map(x=><th key={x} className="px-3 py-3">{x}</th>)}</tr></thead><tbody>
-                {pagedDetailRows.map(row=><tr key={row.key} className={`border-t ${isDarkMode?"border-slate-700 text-slate-200":"border-slate-100 text-slate-700"}`}><td className="px-3 py-3">{row.date}</td><td className="px-3 py-3">{row.timeIn}</td><td className="px-3 py-3">{row.timeOut}</td><td className="px-3 py-3">{row.record?formatAttendanceHours(row.minutes):"—"}</td><td className="px-3 py-3"><span className="rounded-full bg-blue-100 px-2 py-1 text-xs font-semibold text-blue-800">{row.status}</span></td><td className="px-3 py-3">{row.remarks}</td><td className="px-3 py-3"><button disabled={!row.record&&!row.leave} onClick={()=>setViewingAttendanceDay(row)} className="rounded-lg bg-blue-50 px-3 py-1.5 text-blue-700 disabled:opacity-40"><Eye className="inline h-3.5 w-3.5"/> View</button></td></tr>)}
-                {!pagedDetailRows.length&&<tr><td colSpan="7" className="p-6 text-center text-slate-500">No records for this month.</td></tr>}</tbody></table><div className="flex items-center justify-between border-t p-3 text-sm"><span>Showing {detailRows.length?(detailPage-1)*detailPageSize+1:0}–{Math.min(detailPage*detailPageSize,detailRows.length)} of {detailRows.length} records</span><div className="flex gap-1"><button onClick={()=>setDetailPage(p=>Math.max(1,p-1))} disabled={detailPage===1}>‹</button>{Array.from({length:detailPageCount},(_,i)=>i+1).slice(0,5).map(p=><button key={p} onClick={()=>setDetailPage(p)} className={p===detailPage?"rounded bg-blue-600 px-2 text-white":"px-2"}>{p}</button>)}<button onClick={()=>setDetailPage(p=>Math.min(detailPageCount,p+1))} disabled={detailPage===detailPageCount}>›</button></div></div></div>
+                <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end"><div className={`rounded-xl border px-3 py-2 text-sm ${isDarkMode?"border-slate-700 text-slate-300":"border-slate-200 text-slate-700"}`}>{selectedEmployee.department||"Unassigned"}</div><div className={`rounded-xl border px-3 py-2 text-sm ${isDarkMode?"border-emerald-500/30 text-emerald-200":"border-emerald-200 bg-emerald-50 text-emerald-800"}`} title="Official time used for late, undertime and absences">Official time: {describeOfficialTime(officialTime)}</div><label className="block min-w-0 flex-1"><span className={`mb-1 block text-xs font-medium ${isDarkMode?"text-slate-300":"text-slate-600"}`}>Search records</span><input value={detailSearch} onChange={e=>{setDetailSearch(e.target.value)}} placeholder="Search day, time or remarks..." className={`w-full rounded-xl border px-3 py-2 ${isDarkMode?"border-slate-700 bg-slate-800 text-white":"border-slate-200"}`}/></label><button onClick={()=>{setExportMonth(detailMonth);setExportYear(detailYear);setExportEmployeeId(String(selectedEmployee.id));setError("");setShowExportModal(true)}} className="rounded-xl border border-blue-300 px-4 py-2 text-blue-700">Export PDF</button></div>
+                <DailyTimeRecordTable rows={detailRows} isDarkMode={isDarkMode} onView={setViewingAttendanceDay} />
               </section>
             )}
           </div>
@@ -783,7 +801,7 @@ export default function AttendanceRecords() {
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" onClick={(event) => { if (event.target === event.currentTarget) setViewingAttendanceDay(null); }}>
             <section role="dialog" aria-modal="true" className={`w-full max-w-lg rounded-2xl p-6 shadow-2xl ${isDarkMode ? "bg-slate-900 text-white" : "bg-white text-slate-800"}`}>
               <div className="flex items-start justify-between gap-4"><div><h2 className="text-xl font-bold">Attendance Details</h2><p className="mt-1 text-sm text-slate-500">{viewingAttendanceDay.date} • {selectedEmployee?.completeName || selectedEmployee?.CompleteName || selectedEmployee?.name || "Employee"}</p></div><button type="button" onClick={() => setViewingAttendanceDay(null)} aria-label="Close attendance details"><X className="h-5 w-5" /></button></div>
-              <div className="mt-5 grid grid-cols-2 gap-3 text-sm"><p><strong>Status:</strong> {viewingAttendanceDay.status}</p><p><strong>Total hours:</strong> {viewingAttendanceDay.record ? formatAttendanceHours(viewingAttendanceDay.minutes) : "—"}</p><p><strong>AM In:</strong> {formatAttendancePunch(viewingAttendanceDay.record?.amTimeIn)}</p><p><strong>AM Out:</strong> {formatAttendancePunch(viewingAttendanceDay.record?.amTimeOut || viewingAttendanceDay.record?.noonTimeOut)}</p><p><strong>PM In:</strong> {formatAttendancePunch(viewingAttendanceDay.record?.noonTimeIn || viewingAttendanceDay.record?.pmTimeIn)}</p><p><strong>PM Out:</strong> {formatAttendancePunch(viewingAttendanceDay.record?.pmTimeOut)}</p><p className="col-span-2"><strong>Remarks:</strong> {viewingAttendanceDay.remarks}</p>{viewingAttendanceDay.record?.possibleTimeTheftReview?.flagged && <p className="col-span-2 text-amber-700"><strong>Review:</strong> {viewingAttendanceDay.record.possibleTimeTheftReview.reasons?.join(", ") || "Verification required"}</p>}</div>
+              <div className="mt-5 grid grid-cols-2 gap-3 text-sm"><p><strong>Status:</strong> {viewingAttendanceDay.status}</p><p><strong>Total hours:</strong> {viewingAttendanceDay.record ? formatAttendanceHours(viewingAttendanceDay.minutes) : "—"}</p><p><strong>AM In:</strong> {formatAttendancePunch(viewingAttendanceDay.record?.amTimeIn)}</p><p><strong>AM Out:</strong> {formatAttendancePunch(viewingAttendanceDay.record?.amTimeOut || viewingAttendanceDay.record?.noonTimeOut)}</p><p><strong>Afternoon In:</strong> {formatAttendancePunch(viewingAttendanceDay.record?.noonTimeIn || viewingAttendanceDay.record?.pmTimeIn)}</p><p><strong>Afternoon Out:</strong> {formatAttendancePunch(viewingAttendanceDay.record?.pmTimeOut)}</p><p><strong>PM In:</strong> {formatAttendancePunch(viewingAttendanceDay.record?.eveningTimeIn)}</p><p><strong>PM Out:</strong> {formatAttendancePunch(viewingAttendanceDay.record?.eveningTimeOut)}</p><p><strong>Undertime:</strong> {viewingAttendanceDay.undertimeMinutes ? formatDuration(viewingAttendanceDay.undertimeMinutes) : "—"}</p><p className="col-span-2"><strong>Remarks:</strong> {viewingAttendanceDay.remarks || "—"}</p>{viewingAttendanceDay.record?.possibleTimeTheftReview?.flagged && <p className="col-span-2 text-amber-700"><strong>Review:</strong> {viewingAttendanceDay.record.possibleTimeTheftReview.reasons?.join(", ") || "Verification required"}</p>}</div>
             </section>
           </div>
         )}
@@ -877,7 +895,7 @@ export default function AttendanceRecords() {
                   className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {exporting ? <Loader className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4" />}
-                  {exporting ? "Exporting..." : "Download PDF"}
+                  {exporting ? "Preparing PDF..." : "Open PDF"}
                 </button>
               </div>
             </section>

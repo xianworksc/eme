@@ -14,7 +14,7 @@ const localToday = () => {
 // Users has `timestamps: false`, so there is no createdAt column to select.
 export const ANALYTICS_USER_ATTRIBUTES = ["id", "CompleteName", "employeeBiometricId", "department", "campus", "employeeCategory", "salaryGrade", "officialTime", "isBanned"];
 
-export const ANALYTICS_ATTENDANCE_ATTRIBUTES = ["matchedUserId", "employeeBiometricId", "attendanceDate", "timeIn", "timeOut", "amTimeIn", "amTimeOut", "noonTimeOut", "noonTimeIn", "pmTimeIn", "pmTimeOut", "remarks"];
+export const ANALYTICS_ATTENDANCE_ATTRIBUTES = ["matchedUserId", "employeeBiometricId", "attendanceDate", "timeIn", "timeOut", "amTimeIn", "amTimeOut", "noonTimeOut", "noonTimeIn", "pmTimeIn", "pmTimeOut", "eveningTimeIn", "eveningTimeOut", "remarks"];
 export const ANALYTICS_LEAVE_ATTRIBUTES = ["id", "userId", "leaveType", "startDate", "endDate", "status", "payType", "startDayFraction", "endDayFraction"];
 export const ANALYTICS_PAYROLL_ATTRIBUTES = ["payPeriodEnd", "employeeCategory", "grossSalary", "netSalary", "totalDeduction", "employerContribution", "gsisDeduction", "philhealthDeduction", "pagibigDeduction", "sssDeduction", "taxDeduction", "otherDeduction", "status"];
 

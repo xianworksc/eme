@@ -351,7 +351,7 @@ const extractDateTimeParts = (value) => {
   };
 };
 
-const assignDailyTimeSlots = (rawTimeValues) => {
+export const assignDailyTimeSlots = (rawTimeValues) => {
   // Convert all punches to comparable seconds, de-duplicate, and sort chronologically.
   const uniqueSortedSeconds = Array.from(
     new Set((rawTimeValues || []).map(toTimeSeconds).filter((seconds) => Number.isFinite(seconds)))
@@ -365,6 +365,8 @@ const assignDailyTimeSlots = (rawTimeValues) => {
       pmTimeIn: null,
       noonTimeIn: null,
       pmTimeOut: null,
+      eveningTimeIn: null,
+      eveningTimeOut: null,
       timeIn: null,
       timeOut: null
     };
@@ -379,6 +381,11 @@ const assignDailyTimeSlots = (rawTimeValues) => {
   let pmTimeIn = null;
   let noonTimeIn = null;
   let pmTimeOut = null;
+  // Evening (PM) session: the 5th and 6th punches of a day, e.g. an employee
+  // with morning, afternoon and evening hours. Days with up to 4 punches are
+  // read exactly as before.
+  const eveningTimeIn = uniqueSortedSeconds.length >= 5 ? formatSecondsTo24Hour(uniqueSortedSeconds[4]) : null;
+  const eveningTimeOut = uniqueSortedSeconds.length >= 6 ? formatSecondsTo24Hour(uniqueSortedSeconds[5]) : null;
 
   if (uniqueSortedSeconds.length >= 4) {
     const first = uniqueSortedSeconds[0];
@@ -465,7 +472,7 @@ const assignDailyTimeSlots = (rawTimeValues) => {
   }
 
   const timeIn = amTimeIn || pmTimeIn || formatSecondsTo24Hour(uniqueSortedSeconds[0]);
-  const timeOut = pmTimeOut || amTimeOut || null;
+  const timeOut = eveningTimeOut || pmTimeOut || amTimeOut || null;
 
   return {
     amTimeIn,
@@ -474,6 +481,8 @@ const assignDailyTimeSlots = (rawTimeValues) => {
     pmTimeIn,
     noonTimeIn,
     pmTimeOut,
+    eveningTimeIn,
+    eveningTimeOut,
     timeIn,
     timeOut
   };
@@ -578,7 +587,8 @@ const buildDayRows = (records, yearMonth, officialTime = null) => {
       record.noonTimeOut ||
       record.pmTimeIn ||
       record.noonTimeIn ||
-      record.pmTimeOut
+      record.pmTimeOut ||
+      record.eveningTimeOut
     ) {
       const resolvedAmTimeOut = record.noonTimeOut || record.amTimeOut;
       const resolvedPmTimeIn = record.noonTimeIn || record.pmTimeIn;
@@ -586,7 +596,9 @@ const buildDayRows = (records, yearMonth, officialTime = null) => {
       applySlotMin(row, "amArrival", record.amTimeIn);
       applySlotMax(row, "amDeparture", resolvedAmTimeOut);
       applySlotMin(row, "pmArrival", resolvedPmTimeIn);
-      applySlotMax(row, "pmDeparture", record.pmTimeOut);
+      // Form 48 has AM and PM only: on days with an evening session the last
+      // departure of the day is the PM departure.
+      applySlotMax(row, "pmDeparture", record.eveningTimeOut || record.pmTimeOut);
 
       return;
     }
@@ -1050,6 +1062,8 @@ export const uploadAttendanceRecords = async (req, res) => {
         pmTimeIn: slots.pmTimeIn,
         noonTimeIn: slots.noonTimeIn,
         pmTimeOut: slots.pmTimeOut,
+        eveningTimeIn: slots.eveningTimeIn,
+        eveningTimeOut: slots.eveningTimeOut,
         timeIn: slots.timeIn,
         timeOut: slots.timeOut,
         remarks: row.remarks,
@@ -1098,6 +1112,8 @@ export const uploadAttendanceRecords = async (req, res) => {
           row.pmTimeIn,
           row.noonTimeIn,
           row.pmTimeOut,
+          row.eveningTimeIn,
+          row.eveningTimeOut,
           row.timeIn,
           row.timeOut
         ].filter(Boolean);
@@ -1117,6 +1133,8 @@ export const uploadAttendanceRecords = async (req, res) => {
           existing.pmTimeIn,
           existing.noonTimeIn,
           existing.pmTimeOut,
+          existing.eveningTimeIn,
+          existing.eveningTimeOut,
           existing.timeIn,
           existing.timeOut
         ].filter(Boolean).filter((value) => !removeLegacyDateOnlyMidnight || toTimeSeconds(value) !== 0);
@@ -1128,6 +1146,8 @@ export const uploadAttendanceRecords = async (req, res) => {
           existing.pmTimeIn,
           existing.noonTimeIn,
           existing.pmTimeOut,
+          existing.eveningTimeIn,
+          existing.eveningTimeOut,
           existing.timeIn,
           existing.timeOut
         ];
@@ -1138,6 +1158,8 @@ export const uploadAttendanceRecords = async (req, res) => {
           mergedSlots.pmTimeIn,
           mergedSlots.noonTimeIn,
           mergedSlots.pmTimeOut,
+          mergedSlots.eveningTimeIn,
+          mergedSlots.eveningTimeOut,
           mergedSlots.timeIn,
           mergedSlots.timeOut
         ];
@@ -1258,7 +1280,7 @@ export const getMyAttendanceSummary = async (req, res) => {
       },
       attributes: [
         "attendanceDate", "remarks", "amTimeIn", "timeIn", "noonTimeIn", "pmTimeIn",
-        "amTimeOut", "noonTimeOut", "pmTimeOut", "timeOut"
+        "amTimeOut", "noonTimeOut", "pmTimeOut", "eveningTimeIn", "eveningTimeOut", "timeOut"
       ]
     });
 
@@ -1640,6 +1662,8 @@ export const getAttendanceByEmployee = async (req, res) => {
         "pmTimeIn",
         "noonTimeIn",
         "pmTimeOut",
+        "eveningTimeIn",
+        "eveningTimeOut",
         "timeIn",
         "timeOut",
         "remarks",
@@ -1691,7 +1715,7 @@ export const getAttendanceByEmployee = async (req, res) => {
           },
           attributes: [
             "id", "matchedUserId", "employeeBiometricId", "attendanceDate", "amTimeIn", "amTimeOut",
-            "noonTimeOut", "noonTimeIn", "pmTimeIn", "pmTimeOut", "timeIn", "timeOut"
+            "noonTimeOut", "noonTimeIn", "pmTimeIn", "pmTimeOut", "eveningTimeIn", "eveningTimeOut", "timeIn", "timeOut"
           ]
         });
       }
@@ -1923,7 +1947,8 @@ export const exportCscForm48 = async (req, res) => {
     res.setHeader("Pragma", "no-cache");
     res.setHeader("Expires", "0");
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+    // "inline" lets the browser show the PDF in a tab instead of downloading it.
+    res.setHeader("Content-Disposition", `inline; filename="${fileName}"`);
 
     const doc = new PDFDocument({ size: "A4", margin: 32 });
     doc.pipe(res);

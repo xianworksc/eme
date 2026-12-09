@@ -48,6 +48,15 @@ const AttendanceRecord = sequelize.define(
       type: DataTypes.STRING,
       allowNull: true
     },
+    // Evening (PM) session punches: the 5th and 6th punch of a day.
+    eveningTimeIn: {
+      type: DataTypes.STRING,
+      allowNull: true
+    },
+    eveningTimeOut: {
+      type: DataTypes.STRING,
+      allowNull: true
+    },
     remarks: {
       type: DataTypes.STRING,
       allowNull: true

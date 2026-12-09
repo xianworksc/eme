@@ -1,4 +1,4 @@
-const PUNCH_FIELDS = ["amTimeIn", "amTimeOut", "noonTimeOut", "noonTimeIn", "pmTimeIn", "pmTimeOut", "timeIn", "timeOut"];
+const PUNCH_FIELDS = ["amTimeIn", "amTimeOut", "noonTimeOut", "noonTimeIn", "pmTimeIn", "pmTimeOut", "eveningTimeIn", "eveningTimeOut", "timeIn", "timeOut"];
 const MIN_MATCHING_EMPLOYEES = 5;
 
 const getIdentity = (record) => {

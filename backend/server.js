@@ -18,6 +18,7 @@ import deductionSettingsRoutes from "./routes/deductionSettingsRoutes.js";
 import analyticsRoutes from "./routes/analyticsRoutes.js";
 import serviceCreditRoutes from "./routes/serviceCreditRoutes.js";
 import sequelize from "./config/database.js";
+import { ensureAttendanceEveningColumns } from "./utils/attendanceSchema.js";
 
 dotenv.config();
 
@@ -359,6 +360,7 @@ const startServer = async () => {
     await ensureUserEmploymentColumns();
     await ensureLeaveTypeEnum();
     await ensureCompensatoryCreditColumns();
+    await ensureAttendanceEveningColumns();
 
     app.listen(PORT, () => {
       console.log("Server running on port", PORT);

@@ -175,7 +175,7 @@ const computeAttendanceCounts = async ({ employeeBiometricId, payPeriodStart, pa
     },
     attributes: [
       "attendanceDate", "amTimeIn", "amTimeOut", "noonTimeOut", "noonTimeIn",
-      "pmTimeIn", "pmTimeOut", "timeIn", "timeOut"
+      "pmTimeIn", "pmTimeOut", "eveningTimeIn", "eveningTimeOut", "timeIn", "timeOut"
     ]
   });
 

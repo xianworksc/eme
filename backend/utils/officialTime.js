@@ -442,7 +442,7 @@ export const officialTimePayload = (resolved) => ({
 /** First arrival and last departure punches of an attendance record. */
 export const punchesOf = (record) => ({
   arrival: record?.amTimeIn || record?.timeIn || record?.noonTimeIn || record?.pmTimeIn || null,
-  departure: record?.pmTimeOut || record?.timeOut || record?.noonTimeOut || record?.amTimeOut || null
+  departure: record?.eveningTimeOut || record?.pmTimeOut || record?.timeOut || record?.noonTimeOut || record?.amTimeOut || null
 });
 
 /** Minutes actually worked from the AM/PM pairs (or the single in/out pair). */
@@ -454,7 +454,9 @@ export const workedMinutesOf = (record) => {
   };
   const am = span(record?.amTimeIn, record?.amTimeOut || record?.noonTimeOut);
   const pm = span(record?.pmTimeIn || record?.noonTimeIn, record?.pmTimeOut);
-  if (am || pm) return am + pm;
+  // Evening (PM) session, when the day has one.
+  const evening = span(record?.eveningTimeIn, record?.eveningTimeOut);
+  if (am || pm || evening) return am + pm + evening;
   const { arrival, departure } = punchesOf(record);
   return span(arrival, departure);
 };
